@@ -224,13 +224,15 @@ export function Chat() {
                 },
                 (errMsg) => {
                     setError(errMsg);
+                    setMessages(messages);
+                    setInput(trimmed);
                     setStreamingContent("");
                     setIsSending(false);
                 },
                 currentConversationId
             );
         } catch (err) {
-            setError("Network error");
+            setError("Could not reach Warp. Check your connection and retry.");
             setStreamingContent("");
             setIsSending(false);
         }

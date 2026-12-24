@@ -120,10 +120,10 @@ export function ApiKeys() {
                     animate={{ opacity: 1, x: 0 }}
                 >
                     <h1 className="text-3xl font-black tracking-tighter text-white uppercase italic">
-                        Access Matrix
+                        Warp API keys
                     </h1>
                     <p className="text-[10px] text-white/30 mt-2 font-mono tracking-[0.3em] uppercase">
-                        Secret Management & Authentication
+                        Create a key for Warp routing. Gemini users can connect their Google key directly in Chat.
                     </p>
                 </motion.div>
 
@@ -147,33 +147,32 @@ export function ApiKeys() {
                                 onSubmit={(e) => {
                                     e.preventDefault();
                                     const name = nameRef.current?.value?.trim();
-                                    if (name) createMutation.mutate(name);
+                                    if (name && !createMutation.isPending) createMutation.mutate(name);
                                 }}
                             >
                                 <div className="flex-1">
                                     <Input
-                                        ref={nameRef}
-                                        placeholder="Identification Name (e.g. CORE_PROD)"
+                                        ref={nameRef} aria-label="Key name" maxLength={80}
+                                        placeholder="Key name (e.g. Personal chat)"
                                         className="h-12 bg-white/[0.02] border-white/[0.05] font-mono text-xs uppercase tracking-widest focus:border-white/20"
                                         required
                                     />
                                 </div>
                                 <Button
                                     type="submit"
-                                    onClick={() => {
-                                        const name = nameRef.current?.value?.trim();
-                                        if (name) createMutation.mutate(name);
-                                    }}
                                     className="h-12 px-8 bg-white text-black hover:bg-white/90 font-black uppercase tracking-tighter italic"
                                     disabled={createMutation.isPending}
                                 >
                                     {createMutation.isPending ? (
                                         <Loader2 className="size-4 animate-spin" />
                                     ) : (
-                                        "GENERATE_KEY"
+                                        "Create key"
                                     )}
                                 </Button>
                             </form>
+                            <p className="mt-3 text-sm text-white/70">New accounts start with zero Warp credits. A key lets you browse models. Sending a routed message requires a funded balance.</p>
+                            {(createMutation.isError || toggleMutation.isError || deleteMutation.isError || apiKeysQuery.isError) &&
+                              <p role="alert" className="mt-3 text-sm text-rose-300">Could not update your keys. Refresh to check your session before trying again.</p>}
 
                             <AnimatePresence>
                                 {newlyCreatedKey && (
@@ -185,7 +184,7 @@ export function ApiKeys() {
                                     >
                                         <CheckCircle2 className="size-4 shrink-0 mt-0.5 text-emerald-500" />
                                         <div className="min-w-0 flex-1">
-                                            <p className="font-black">Provisioning Success. Store this immediately.</p>
+                                            <p className="font-black">Copy your key now. You won’t see it again.</p>
                                             <div className="flex items-center gap-3 mt-3 bg-black/40 p-2 rounded-lg border border-white/5">
                                                 <code className="text-[11px] text-white/60 truncate block lowercase">
                                                     {newlyCreatedKey}
