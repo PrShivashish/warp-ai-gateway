@@ -134,11 +134,11 @@ export function ApiKeys() {
                     transition={{ delay: 0.1 }}
                 >
                     <Card className="bg-white/[0.01] border-white/[0.03] overflow-hidden relative">
-                        <div className="absolute top-0 right-0 w-48 h-48 bg-white/[0.01] blur-[80px] rounded-full" />
+                        <div aria-hidden="true" className="pointer-events-none absolute top-0 right-0 w-48 h-48 bg-white/[0.01] blur-[80px] rounded-full" />
                         <CardHeader>
                             <div className="flex items-center gap-2">
                                 <Plus className="size-4 text-white/40" />
-                                <span className="text-[11px] font-black tracking-[0.2em] uppercase italic opacity-40">Initialize Key</span>
+                                <span className="text-[11px] font-black tracking-[0.2em] uppercase italic opacity-40">Create an API key</span>
                             </div>
                         </CardHeader>
                         <CardContent>
