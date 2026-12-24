@@ -1,21 +1,3 @@
-<!-- project-guide -->
-# Warp AI Gateway · Model routing
-
-[**Open live project**](https://warp-gateway.vercel.app/) · [Browse source](https://github.com/PrShivashish/warp-ai-gateway/tree/main) · [Commit history](https://github.com/PrShivashish/warp-ai-gateway/commits/main/)
-
-Open the model selector and start a short conversation. The API backend handles provider selection and streaming. Shared packages contain the supporting logic.
-
-<details>
-<summary><strong>Follow the implementation</strong></summary>
-
-[apps/api-backend](./apps/api-backend) → [packages](./packages) → [scripts](./scripts)
-
-</details>
-
-<!-- /project-guide -->
-
----
-
 ---
 title: Warp Gateway
 emoji: 🚀
@@ -32,9 +14,24 @@ pinned: false
 [![Database: Prisma](https://img.shields.io/badge/Database-Prisma_&_Postgres-blue?logo=prisma)](https://www.prisma.io/)
 [![Caching: Redis](https://img.shields.io/badge/Cache-Redis-red?logo=redis)](https://redis.io/)
 
-Warp is an enterprise-grade, high-performance, multi-provider LLM gateway and dashboard. It provides developers with a **single unified endpoint** to route requests across OpenAI, Gemini, Claude, and deep-learning providers deterministically while handling auth, real-time wallet billing, telemetry logging, caching, and automatic failovers.
+[**Sign up**](https://warp-gateway.vercel.app/signup) · [**Sign in**](https://warp-gateway.vercel.app/signin) · [**Open Chat**](https://warp-gateway.vercel.app/chat)
 
----
+Warp offers two ways to use chat. Sign in and connect a key. The dashboard recognises the format and keeps the supplied key in memory until you disconnect or leave Chat.
+
+| Connection | Model discovery and messages | Usage |
+|---|---|---|
+| Personal Gemini key | Browser to Google directly. The chat stays out of Warp history. | Your Google project quota |
+| Warp key | Warp validates the key and routes requests through its gateway. | Operator-funded balance. New accounts start at zero. |
+
+<details>
+<summary>Follow a request through the code</summary>
+
+- [Account routes](apps/primary-backend/src/modules/auth) issue an HTTP-only session cookie. The production dashboard uses a first-party proxy.
+- [Chat](apps/dashboard-frontend/src/pages/Chat.tsx) dispatches Gemini keys to the [Google adapter](apps/dashboard-frontend/src/lib/gemini.ts). The hosted app ships no operator Gemini key to the browser.
+- [Gateway](apps/api-backend/src/index.ts) handles Warp model discovery, usage limits, streaming and provider routing.
+- [Browser tests](scripts/browser/chat.spec.cjs) cover both paths with synthetic credentials.
+
+</details>
 
 ## Model discovery and conversations
 
@@ -72,42 +69,42 @@ The browser checks model discovery, an empty catalogue and two messages in one c
 
 ### 1. Landing Page
 A dark-themed, premium entry point built with custom CSS animations and glassmorphism.
-![Landing Page](./screenshots/landing%20page.png)
+![Landing Page](./Screenshots/landing%20page.png)
 *Home Page featuring direct API request code snippets.*
 
 ---
 
 ### 2. Secure Console Access
 Multi-tenant registration and authentication routing with direct validation.
-![Console Login](./screenshots/login.png)
+![Console Login](./Screenshots/login.png)
 *Authentication Console with secure JWT validation.*
 
 ---
 
 ### 3. Neural Hub (Main Dashboard)
 A comprehensive control panel showcasing API key volumes, spent funds, and model status at a glance.
-![Main Dashboard](./screenshots/dashboard.png)
+![Main Dashboard](./Screenshots/dashboard.png)
 *Neural Hub landing displaying keys status, funds consumed, and active systems.*
 
 ---
 
 ### 4. Developer API Key Manager
 Create, rotate, enable/disable, and track token consumption limits per key.
-![API Keys](./screenshots/access%20key.png)
+![API Keys](./Screenshots/access%20key.png)
 *Sleek list view of developer keys and cumulative credit usage.*
 
 ---
 
 ### 5. Telemetry & Latency Analytics
 Dynamic charting and statistical breakdown of request counts, response latency, and cost telemetry.
-![Telemetry Analytics](./screenshots/analytics.png)
+![Telemetry Analytics](./Screenshots/analytics.png)
 *Token throughput, costs, and P95 latency tracking dashboard.*
 
 ---
 
 ### 6. Interactive Chat Playground
 Test different models live with streaming Server-Sent Events (SSE) directly inside the console.
-![Chat Playground](./screenshots/chat.png)
+![Chat Playground](./Screenshots/chat.png)
 *Chat playground interface displaying real-time streaming output from Llama models.*
 
 ---

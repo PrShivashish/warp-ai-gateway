@@ -1,3 +1,4 @@
+import { googleKey, googleModels, googleReply } from "../lib/gemini";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
@@ -7,13 +8,13 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
-import { Send, Loader2, Bot, User, AlertCircle, MessageSquare, History, Plus, Trash2 } from "lucide-react";
+import { Send, Loader2, Bot, User, AlertCircle } from "lucide-react";
 
-import { GATEWAY_API_URL, PRIMARY_API_URL } from "../lib/env";
+import { GATEWAY_API_URL } from "../lib/env";
 
 
 const API_BASE = GATEWAY_API_URL;
-const BACKEND_BASE = PRIMARY_API_URL;
+
 
 
 type Message = {
@@ -109,9 +110,11 @@ export function Chat() {
     const [modelsLoading, setModelsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [apiKey, setApiKey] = useState("");
-    const [conversations, setConversations] = useState<any[]>([]);
+    const direct = googleKey(apiKey);
+    const pending = useRef<AbortController | null>(null);
+    useEffect(() => () => pending.current?.abort(), []);
     const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
-    const [historyLoading, setHistoryLoading] = useState(false);
+
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -119,12 +122,18 @@ export function Chat() {
     if (!apiKey) return;
     setModelsLoading(true);
     const controller = new AbortController();
-    const { signal } = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]);
     async function discover() {
-      const result = await fetch(API_BASE + "/v1/models", {
+      if (googleKey(apiKey)) {
+          const choices = await googleModels(apiKey, signal);
+          if (!signal.aborted) { setModels(choices); setSelectedModel(choices[0]!.slug); }
+          return;
+        }
+        const result = await fetch(API_BASE + "/v1/models", {
         headers: { Authorization: "Bearer " + apiKey }, signal,
       });
-      if (!result.ok) throw new Error("Could not load models. Check the gateway and API key.");
+      if (result.status === 401) throw new Error("Warp rejected this key. Check that it is active in API Keys.");
+        if (!result.ok) throw new Error("Warp model discovery is unavailable. Try again shortly.");
       const payload: { data: {id: string}[] } = await result.json();
       if (signal.aborted) return;
       const choices = payload.data.map(({ id }) => ({ slug: id, available: true }));
@@ -134,49 +143,16 @@ export function Chat() {
       setSelectedModel(choices[0]!.slug);
     }
     discover().catch((err) => {
-      if (!signal.aborted) { setApiKey(""); setError(err instanceof Error ? err.message : "Could not load models."); }
+      if (!controller.signal.aborted) { setApiKey(""); setError(signal.aborted ? "Model discovery timed out. Please reconnect." : err instanceof Error ? err.message : "Could not load models."); }
     }).finally(() => {
-      if (!signal.aborted) setModelsLoading(false);
+      if (!controller.signal.aborted) setModelsLoading(false);
     });
     return () => controller.abort();
   }, [apiKey]);
 
-    // Fetch history
-    const fetchHistory = useCallback(() => {
-        setHistoryLoading(true);
-        fetch(`${BACKEND_BASE}/conversations`, { credentials: "include" })
-            .then(r => r.json())
-            .then(data => setConversations(data))
-            .catch(() => { })
-            .finally(() => setHistoryLoading(false));
-    }, []);
-
-    useEffect(() => {
-        fetchHistory();
-    }, [fetchHistory]);
-
-    const loadConversation = async (id: string) => {
-        if (isSending) return;
-        setHistoryLoading(true);
-        try {
-            const res = await fetch(`${BACKEND_BASE}/conversations/${id}`, { credentials: "include" });
-            const data = await res.json();
-            if (data.messages) {
-                setMessages(data.messages.map((m: any) => ({
-                    role: m.role,
-                    content: m.content || " "
-                })));
-                setCurrentConversationId(id);
-            }
-        } catch (err) {
-            setError("Failed to load conversation");
-        } finally {
-            setHistoryLoading(false);
-        }
-    };
-
     const startNewChat = () => {
         if (isSending) return;
+        setError(null); setInput("");
         setMessages([]);
         setCurrentConversationId(null);
         setStreamingContent("");
@@ -187,14 +163,7 @@ export function Chat() {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }, [messages, streamingContent]);
 
-    // Dismiss error after 5s
-    useEffect(() => {
-        if (error && selectedModel) {
-            const t = setTimeout(() => setError(null), 5000);
-            return () => clearTimeout(t);
-        }
-    }, [error, selectedModel]);
-
+    // Keep errors visible until the user retries.
     const handleSend = useCallback(async () => {
         const trimmed = input.trim();
         if (!trimmed || isSending || !selectedModel) return;
@@ -208,6 +177,7 @@ export function Chat() {
         const updatedMessages = [...messages, userMsg];
         setMessages(updatedMessages);
         setInput("");
+        setError(null);
         setIsSending(true);
         setStreamingContent("");
 
@@ -216,6 +186,21 @@ export function Chat() {
 
         let accumulated = "";
         try {
+            if (googleKey(apiKey)) {
+                pending.current = new AbortController();
+                try {
+                    const reply = await googleReply(apiKey, selectedModel, updatedMessages,
+                      AbortSignal.any([pending.current.signal, AbortSignal.timeout(90000)]));
+                    setMessages([...updatedMessages, {role:"assistant",content:reply}]);
+                } catch (err) {
+                    setMessages(messages);
+                    setInput(trimmed);
+                    setError(err instanceof Error ? err.message : "Google could not be reached.");
+                } finally {
+                    setIsSending(false);
+                }
+                return;
+            }
             await streamChat(
                 apiKey,
                 selectedModel,
@@ -235,8 +220,7 @@ export function Chat() {
                     }
                     setStreamingContent("");
                     setIsSending(false);
-                    // Refresh history to catch the new conversation/title
-                    fetchHistory();
+
                 },
                 (errMsg) => {
                     setError(errMsg);
@@ -250,7 +234,7 @@ export function Chat() {
             setStreamingContent("");
             setIsSending(false);
         }
-    }, [input, isSending, selectedModel, apiKey, messages, fetchHistory, currentConversationId]);
+    }, [input, isSending, selectedModel, apiKey, messages, currentConversationId]);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === "Enter" && !e.shiftKey) {
@@ -261,28 +245,42 @@ export function Chat() {
 
     return (
         <DashboardLayout>
-            <div className="flex flex-col h-[calc(100vh-4rem)]">
+            <div className="flex flex-col h-[calc(100dvh-5rem)] md:h-[calc(100dvh-4rem)] min-h-[510px]">
                 {/* Header */}
                 <div className="flex flex-wrap gap-3 items-center justify-between pb-4 border-b border-border/50">
                     <div>
                         <h1 className="text-2xl font-bold tracking-tight">Chat</h1>
-                        <p className="text-muted-foreground text-sm mt-0.5">
-                            Create a key in API Keys. Chat keeps it in memory until you leave this page.
+                        <p className="text-muted-foreground text-sm mt-1 max-w-md">
+                          {direct ? "Gemini direct · Messages go to Google. This chat stays in this tab." :
+                            apiKey ? "Warp gateway · Uses your Warp balance." : "Use a Gemini key directly with Google, or a Warp key for gateway routing."}
                         </p>
                     </div>
-                    <div className="flex items-center gap-3 ">
-                        {!apiKey || (!modelsLoading && !selectedModel) ? (
-              <form className="flex flex-wrap items-center gap-2" onSubmit={ev => {
-                ev.preventDefault();
-                const key = String(new FormData(ev.currentTarget).get("warp-key") ?? "").trim();
-                if (key) { setError(null); setApiKey(key); }
-              }}>
-                <input aria-label="Warp API key" name="warp-key" type="password" autoComplete="off"
-                  className="max-w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
-                  placeholder="Paste your Warp API key" required />
-                <button className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground" type="submit">Connect</button>
-              </form>
-            ) : modelsLoading ? (
+                    <div className="flex flex-wrap gap-2 items-center min-w-0">
+                      {!apiKey ? (
+                        <form className="space-y-2 text-sm w-full" onSubmit={ev => {
+                          ev.preventDefault();
+                          const key = String(new FormData(ev.currentTarget).get("access-key") ?? "").trim();
+                          if (!googleKey(key) && !/^sk-or-v1-[a-f0-9]{48}$/.test(key)) {
+                            setError("Enter a Gemini API key or a key created in Warp’s API Keys page.");
+                            return;
+                          }
+                          ev.currentTarget.reset();
+                          setError(null); setApiKey(key);
+                        }}>
+                          <label htmlFor="access-key" className="text-white font-medium">Gemini or Warp API key</label>
+                          <div className="flex gap-2">
+                            <input id="access-key" name="access-key" type="password" autoComplete="off" spellCheck={false}
+                              className="min-w-0 flex-1 rounded-lg border border-white/20 bg-zinc-950 px-3 py-2 text-base text-white"
+                              placeholder="Paste your key" required />
+                            <button className="rounded-lg bg-[#d70036] px-4 py-2 text-white font-semibold" type="submit">Connect</button>
+                          </div>
+                          <p className="text-xs text-zinc-400">Held in memory until you leave. Gemini uses your Google quota.</p>
+                          <div className="flex gap-4 text-xs text-zinc-200">
+                            <a className="underline" href="/api-keys">Create Warp key</a>
+                            <a className="underline" target="_blank" rel="noreferrer" href="https://aistudio.google.com/apikey">Get Gemini key</a>
+                          </div>
+                        </form>
+                    ) : modelsLoading || !selectedModel ? (
                             <div className="flex items-center gap-2 text-muted-foreground text-sm">
                                 <Loader2 className="size-3.5 animate-spin" />
                                 Loading models...
@@ -313,6 +311,12 @@ export function Chat() {
                                 </SelectContent>
                             </Select>
                         )}
+                        {apiKey && <>
+                          <button disabled={isSending} onClick={startNewChat} className="text-xs underline text-white">New chat</button>
+                          <button disabled={isSending} className="text-xs underline text-white" onClick={() => {
+                              startNewChat(); setInput(""); setApiKey(""); setSelectedModel(""); setModels([]); setError(null);
+                          }}>Disconnect</button>
+                        </>}
                     </div>
                 </div>
 
@@ -327,7 +331,7 @@ export function Chat() {
                                 Start a conversation
                             </h3>
                             <p className="text-muted-foreground text-sm mt-1 max-w-sm">
-                                Select a model and type a message below to begin.
+                                {apiKey ? "Select a model and send a message." : "Connect a key above to load models."}
                             </p>
                         </div>
                     )}
@@ -365,7 +369,7 @@ export function Chat() {
 
                 {/* Error toast */}
                 {error && (
-                    <div className="flex items-center gap-2 px-4 py-2.5 mb-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm">
+                    <div role="alert" className="flex items-center gap-2 px-4 py-2.5 mb-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm">
                         <AlertCircle className="size-4 shrink-0" />
                         {error}
                     </div>
@@ -380,7 +384,7 @@ export function Chat() {
                                 value={input}
                                 onChange={(e) => setInput(e.target.value)}
                                 onKeyDown={handleKeyDown}
-                                disabled={isSending}
+                                disabled={isSending || !selectedModel}
                                 placeholder={
                                     isSending
                                         ? "Waiting for response..."
@@ -397,7 +401,7 @@ export function Chat() {
                             />
                         </div>
                         <button
-                            onClick={handleSend}
+                            aria-label="Send message" onClick={handleSend}
                             disabled={isSending || !input.trim() || !selectedModel}
                             className="flex items-center justify-center size-12 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all shrink-0"
                         >

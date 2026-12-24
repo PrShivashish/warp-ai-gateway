@@ -1,7 +1,7 @@
 import { useElysiaClient } from "@/providers/Eden";
 import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -22,6 +22,7 @@ export function Signin() {
     const passwordRef = useRef<HTMLInputElement>(null);
     const elysiaClient = useElysiaClient();
     const navigate = useNavigate();
+    const location = useLocation();
 
     const mutation = useMutation({
         mutationFn: async ({
@@ -35,6 +36,8 @@ export function Signin() {
                 email,
                 password,
             });
+            if (response.status === 429) throw new Error("Too many attempts. Please wait a minute and try again.");
+            if (response.status >= 500) throw new Error("The account service is starting. Try again shortly.");
             if (response.error) {
                 const errValue = response.error.value as { message?: string } | undefined;
                 throw new Error(errValue?.message || "Invalid credentials");
@@ -42,12 +45,12 @@ export function Signin() {
             return response.data;
         },
         onSuccess: () => {
-            setTimeout(() => navigate("/dashboard"), 800);
+            navigate("/chat", {replace: true});
         },
     });
 
     return (
-        <div className="dark h-screen w-screen relative flex items-center justify-center bg-[#010101] overflow-hidden p-2 font-sans no-scrollbar">
+        <div className="dark min-h-screen w-full relative flex items-center justify-center bg-[#010101] overflow-hidden p-2 font-sans no-scrollbar">
             {/* Background Layer 1: Dot Grid Pattern */}
             <div
                 className="absolute inset-0 opacity-[0.2] z-0 pointer-events-none"
@@ -115,10 +118,10 @@ export function Signin() {
 
                     <CardHeader className="space-y-1 pt-12 pb-4 px-10 text-center relative z-30">
                         <h2 className="text-[32px] font-black tracking-[-0.04em] text-white uppercase italic leading-none whitespace-nowrap drop-shadow-[0_0_10px_rgba(255,255,255,0.1)]">
-                            AUTHENTICATION
+                            Sign in to Warp
                         </h2>
                         <p className="text-[9px] font-mono font-black tracking-[0.5em] uppercase text-white/25 mt-6 pl-1.5">
-                            neural_node_authorization
+                            {location.state?.registered ? "Account created. Sign in to continue." : "Access your chat and API keys"}
                         </p>
                     </CardHeader>
 
@@ -128,7 +131,7 @@ export function Signin() {
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 mutation.mutate({
-                                    email: emailRef.current!.value,
+                                    email: emailRef.current!.value.trim(),
                                     password: passwordRef.current!.value,
                                 });
                             }}
@@ -141,7 +144,7 @@ export function Signin() {
                                         <Input
                                             ref={emailRef}
                                             type="email"
-                                            placeholder="admin@warp.local"
+                                            placeholder="you@example.com" autoComplete="username" aria-label="Email"
                                             className="pl-11 h-12 bg-[#0c0c0c]/80 border border-white/[0.05] text-white placeholder:text-white/20 rounded-xl focus-visible:ring-2 focus-visible:ring-[#ff003c]/40 font-semibold shadow-inner"
                                             required
                                         />
@@ -154,7 +157,7 @@ export function Signin() {
                                         <Lock className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-slate-500 transition-colors group-focus-within/input:text-[#ff003c]" />
                                         <Input
                                             ref={passwordRef}
-                                            type="password"
+                                            type="password" aria-label="Password" autoComplete="current-password"
                                             placeholder="•••••"
                                             className="pl-11 h-12 bg-[#0c0c0c]/80 border border-white/[0.05] text-white placeholder:text-white/20 rounded-xl focus-visible:ring-2 focus-visible:ring-[#ff003c]/40 font-semibold shadow-inner"
                                             required
@@ -164,19 +167,21 @@ export function Signin() {
                             </div>
 
                             <Button
-                                type="submit"
+                                type="submit" disabled={mutation.isPending || mutation.isSuccess}
                                 className="w-full h-12 bg-[#ff003c] text-white hover:bg-[#ff003c]/90 rounded-xl shadow-[0_8px_30px_rgba(255,0,60,0.45)] border-none transition-all active:scale-[0.97] group font-black text-[13px] uppercase tracking-widest mt-4"
                             >
                                 Sign in
                                 <ArrowRight className="size-4 ml-2 group-hover:translate-x-1 transition-transform" />
                             </Button>
+                        {mutation.isError && <p role="alert" className="mt-3 text-sm text-rose-300">{mutation.error.message}</p>}
+                            {mutation.isPending && <p role="status" className="mt-3 text-sm text-white/80">Connecting to Warp…</p>}
                         </form>
                     </CardContent>
 
                     <CardFooter className="px-10 pb-12 pt-0 flex flex-col items-center relative z-30">
                         <p className="text-[11px] font-bold tracking-tighter text-white/30 flex items-center gap-1.5 uppercase letter-spacing-[0.05em]">
-                            Establish Protocol?
-                            <Link to="/signup" className="text-white hover:text-[#ff003c] transition-all underline underline-offset-4 decoration-white/20 hover:decoration-[#ff003c]/50 font-bold">Register</Link>
+                            New to Warp?
+                            <Link to="/signup" className="text-white hover:text-[#ff003c] transition-all underline underline-offset-4 decoration-white/20 hover:decoration-[#ff003c]/50 font-bold">Sign up</Link>
                         </p>
                     </CardFooter>
                 </Card>

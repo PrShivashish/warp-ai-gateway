@@ -19,13 +19,9 @@ const _env: Record<string, string | undefined> =
     : __WARP_ENDPOINTS__;
 
 const hosted = typeof window !== "undefined" && window.location.hostname === "warp-gateway.vercel.app";
-const deployed = "https://prshivashish-warp-gateway.hf.space";
-export const PRIMARY_API_URL =
-  _env["VITE_PRIMARY_API_URL"] || (hosted ? deployed : "http://localhost:3000");
-
-export const GATEWAY_API_URL =
-  _env["VITE_GATEWAY_API_URL"] || (hosted ? deployed : "http://localhost:4000");
-
-export const DOCS_URL =
-  _env["VITE_DOCS_URL"] || "http://localhost:3002";
-
+// Use a first-party endpoint in production so session cookies survive browser privacy settings.
+const proxy = hosted ? window.location.origin + "/warp-api" : "";
+export const PRIMARY_API_URL = proxy || _env.VITE_PRIMARY_API_URL || "http://localhost:3000";
+export const GATEWAY_API_URL = proxy || _env.VITE_GATEWAY_API_URL || "http://localhost:4000";
+export const DOCS_URL = hosted ? "https://github.com/PrShivashish/warp-ai-gateway#readme" :
+  _env.VITE_DOCS_URL || "http://localhost:3002";

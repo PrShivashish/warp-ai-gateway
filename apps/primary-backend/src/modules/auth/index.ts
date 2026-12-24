@@ -38,7 +38,7 @@ export const app = new Elysia({ prefix: "/auth" })
         httpOnly: true,
         path: "/",
         secure: process.env.NODE_ENV === "production" || process.env.FRONTEND_ORIGIN?.startsWith("https:") === true,
-        sameSite: process.env.FRONTEND_ORIGIN?.startsWith("https:") ? "none" : "lax",
+        sameSite: "lax",
         maxAge: 86400,
       })
       return {
@@ -55,6 +55,11 @@ export const app = new Elysia({ prefix: "/auth" })
       200: AuthModel.signinResponseSchema,
       403: AuthModel.signinFailureResponseSchema,
     }
+  })
+  .post("/sign-out", ({ cookie: { auth } }) => {
+    auth.set({ value: "", path: "/", httpOnly: true, sameSite: "lax",
+      secure: process.env.NODE_ENV === "production", maxAge: 0, expires: new Date(0) });
+    return { signedOut: true };
   })
   .resolve(async ({ cookie: { auth }, status, jwt }) => {
     if (!auth?.value) {

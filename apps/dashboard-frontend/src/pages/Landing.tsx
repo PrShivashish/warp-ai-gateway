@@ -45,7 +45,7 @@ export const Landing = () => {
         <Scroll html>
             <div className="w-screen h-[380vh] flex flex-col relative">
                 {/* Fixed Navigation */}
-                <nav className="fixed top-0 left-0 w-full p-8 flex justify-between items-center z-50 mix-blend-difference">
+                <nav className="fixed top-0 left-0 w-full px-4 py-4 md:px-8 flex justify-between items-center z-50 bg-[#09090b]/95 text-white">
                     <motion.div 
                         initial={{ x: -20, opacity: 0 }} animate={{ x: 0, opacity: 1 }}
                         className="flex items-center gap-3 cursor-pointer group"
@@ -53,12 +53,12 @@ export const Landing = () => {
                         <div className="w-8 h-8 border border-paper flex items-center justify-center group-hover:border-hyper-crimson transition-colors">
                             <Terminal size={14} />
                         </div>
-                        <span className="font-black text-lg tracking-tighter uppercase">WRP.CORE</span>
+                        <span className="font-black text-lg tracking-tighter uppercase">WARP</span>
                     </motion.div>
                     
-                    <div className="flex gap-8 font-mono text-[9px] tracking-[0.4em] uppercase">
-                        <button onClick={() => navigate('/signin')} className="hover:text-hyper-crimson transition-colors">Auth_Link</button>
-                        <button onClick={() => navigate('/signup')} className="px-4 py-2 border border-paper/10 hover:border-hyper-crimson transition-colors shadow-crimson-glow">Initialize</button>
+                    <div className="flex gap-4 font-mono text-sm font-semibold">
+                        <button onClick={() => navigate('/signin')} className="hover:text-hyper-crimson transition-colors">Sign in</button>
+                        <button onClick={() => navigate('/signup')} className="px-4 py-2 border border-paper/10 hover:border-hyper-crimson transition-colors shadow-crimson-glow">Sign up</button>
                     </div>
                 </nav>
 
@@ -97,7 +97,7 @@ export const Landing = () => {
                                 onClick={() => navigate('/signup')}
                                 className="px-12 py-6 bg-paper text-obsidian font-black uppercase text-sm flex items-center gap-3 hover:bg-hyper-crimson hover:text-white transition-all duration-500 shadow-[0_20px_60px_rgba(255,0,60,0.15)]"
                             >
-                                Start_Warp <ArrowUpRight size={18} />
+                                Create account <ArrowUpRight size={18} />
                             </button>
                          </motion.div>
                       </div>
@@ -160,7 +160,7 @@ export const Landing = () => {
                            onClick={() => navigate('/signup')}
                            className="font-black text-[10px] md:text-xs uppercase tracking-[0.2em] hover:text-hyper-crimson transition-colors"
                        >
-                           Establish_Connection
+                           Sign up
                        </button>
                    </div>
                 </section>
