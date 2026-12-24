@@ -2,13 +2,13 @@ import { t } from "elysia"
 
 export const Message = t.Array(t.Object({
     role: t.Enum({ user: 'user', assistant: 'assistant', system: 'system' }),
-    content: t.String()
-}))
+    content: t.String({ minLength: 1, maxLength: 160000 })
+}), { minItems: 1, maxItems: 256 })
 
 export type Messages = typeof Message.static
 
 export const Conversation = t.Object({
-    model: t.String(),
+    model: t.String({ minLength: 1, maxLength: 200 }),
     messages: Message,
     stream: t.Optional(t.Boolean()),
     temperature: t.Optional(t.Number()),
@@ -20,7 +20,7 @@ export const Conversation = t.Object({
 // Permissive variant: accepts any additional fields OpenAI SDKs may send
 // (top_p, frequency_penalty, presence_penalty, etc.)
 export const OpenAIConversation = t.Object({
-    model: t.String(),
+    model: t.String({ minLength: 1, maxLength: 200 }),
     messages: Message,
     stream: t.Optional(t.Boolean()),
     temperature: t.Optional(t.Number()),

@@ -18,6 +18,16 @@ Warp is an enterprise-grade, high-performance, multi-provider LLM gateway and da
 
 ---
 
+## Model discovery and conversations
+
+The dashboard reads `GET /v1/models` with an active Warp key. A model needs an enabled catalogue entry, a provider mapping and the matching server credential. This checks configuration only. Provider availability is established by an actual request. Use the `X-Warp-Conversation-Id` response header as `conversation_id` for subsequent turns, and include the relevant message history in each request. Set `FRONTEND_ORIGIN` to the exact dashboard origin.
+
+Install Bun dependencies from the repository root with `bun install --frozen-lockfile --ignore-scripts`, then run `python scripts/check_gateway.py` with Docker running. The runner starts disposable loopback PostgreSQL and Redis containers. It invokes the Elysia application with a simulated Groq response, including HTTP 429, split streaming frames and interrupted replies. It checks authentication, conversation isolation, two turns in one conversation, token throttling and queued usage. No paid inference is required.
+
+**Before a wider release**
+
+Verify each real provider, wallet settlement under concurrency, recovery after a worker restart and the signed-in UI before handling customer traffic.
+
 ## 🎨 Visual Tour (Application Interface)
 
 ### 1. Landing Page

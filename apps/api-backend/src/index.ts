@@ -6,7 +6,18 @@ import { Conversation, OpenAIConversation, Messages } from "./types";
 import { Gemini } from "./llms/Gemini";
 import { OpenAi } from "./llms/OpenAi";
 import { Claude } from "./llms/Claude";
-import { MockLlm } from "./llms/Mock";
+// Only advertise real adapters for which an operator supplied credentials.
+function configured(slug: string): boolean {
+  const [provider, ...model] = slug.split("/");
+  if (!model.join("/").trim()) return false;
+  switch (provider) {
+    case "google": return Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+    case "groq": return Boolean(process.env.GROQ_API_KEY);
+    case "openai": return Boolean(process.env.OPENAI_API_KEY);
+    case "anthropic": return Boolean(process.env.ANTHROPIC_API_KEY);
+    default: return false;
+  }
+}
 import { Groq } from "./llms/Groq";
 import { LlmResponse, LlmStreamResult, ProviderError, isFailoverEligible } from "./llms/Base";
 import { openapi } from '@elysiajs/openapi'
@@ -58,7 +69,7 @@ async function dispatchChat(
   if (companyName === "openai") return await OpenAi.chat(modelName, messages);
   if (companyName === "anthropic") return await Claude.chat(modelName, messages);
   if (companyName === "groq") return await Groq.chat(modelName, messages);
-  return await MockLlm.chat(modelName, messages);
+  throw new ProviderError(503, "Unsupported provider");
 }
 
 async function dispatchStream(
@@ -70,7 +81,7 @@ async function dispatchStream(
   if (companyName === "openai") return await OpenAi.chatStream(modelName, messages);
   if (companyName === "anthropic") return await Claude.chatStream(modelName, messages);
   if (companyName === "groq") return await Groq.chatStream(modelName, messages);
-  return await MockLlm.chatStream(modelName, messages);
+  throw new ProviderError(503, "Unsupported provider");
 }
 
 type HandlerError = {
@@ -84,12 +95,13 @@ type HandlerResult = HandlerSuccess | HandlerStreamSuccess | HandlerError;
 // ── Core handler — shared by both routes ─────────────────────────────
 async function handleChatCompletion(
   apiKey: string | undefined,
-  body: { model: string; messages: Messages; stream?: boolean }
+  body: { model: string; messages: Messages; stream?: boolean; conversation_id?: string }
 ): Promise<HandlerResult> {
   const startTime = performance.now();
   const model = body.model;
   const isStreaming = body.stream === true;
-  const [_companyName, providerModelName] = model.split("/");
+  if (!apiKey?.trim()) return { ok: false, statusCode: 401, message: "Bearer key required" };
+  const providerModelName = model.slice(model.indexOf("/") + 1);
 
   // ── Rate Limiting (Phase C) ─────────────────────────────────────────
   if (apiKey) {
@@ -105,19 +117,7 @@ async function handleChatCompletion(
     ]);
 
     if (!rpmOk || !tpmOk) {
-      const latencyMs = Math.round(performance.now() - startTime);
-      insertUsageMetric({
-        userId: 0,
-        apiKey: apiKey,
-        model,
-        provider: "unknown",
-        inputTokens: 0,
-        outputTokens: 0,
-        totalTokens: 0,
-        cost: 0,
-        latencyMs,
-        success: false,
-      });
+
       return { ok: false, statusCode: 429, message: "Rate limit exceeded." };
     }
   }
@@ -134,19 +134,7 @@ async function handleChatCompletion(
   });
 
   if (!apiKeyDb) {
-    const latencyMs = Math.round(performance.now() - startTime);
-    insertUsageMetric({
-      userId: 0,
-      apiKey: apiKey ?? "unknown",
-      model,
-      provider: "unknown",
-      inputTokens: 0,
-      outputTokens: 0,
-      totalTokens: 0,
-      cost: 0,
-      latencyMs,
-      success: false,
-    });
+
     return { ok: false, statusCode: 403, message: "Invalid api key" };
   }
 
@@ -172,7 +160,7 @@ async function handleChatCompletion(
   }
 
   const modelDb = await prisma.model.findFirst({
-    where: { slug: model }
+    where: { slug: model, available: true }
   });
 
   if (!modelDb) {
@@ -189,7 +177,7 @@ async function handleChatCompletion(
       latencyMs,
       success: false,
     });
-    return { ok: false, statusCode: 404, message: "This is an invalid model we dont support" };
+    return { ok: false, statusCode: 404, message: "Model unavailable" };
   }
 
   const providers = await prisma.modelProviderMapping.findMany({
@@ -211,11 +199,20 @@ async function handleChatCompletion(
     ],
   });
 
-  const provider = providers[0]; // Always the cheapest available mapping
+  const provider = providers[0];
+  if (!provider || !configured(model)) {
+    return { ok: false, statusCode: 503, message: "No configured provider for this model" };
+  }
   const companyName = model.split("/")[0];
 
   // ── CONVERSATION PERSISTENCE ──────────────────────────────────
-  let conversationId = (body as any).conversation_id;
+  let conversationId = body.conversation_id;
+  if (conversationId) {
+    const owned = await prisma.conversation.findFirst({
+      where: { id: conversationId, userId: apiKeyDb.user.id }, select: { id: true }
+    });
+    if (!owned) return { ok: false, statusCode: 404, message: "Conversation not found" };
+  }
   if (!conversationId && apiKeyDb.user.id) {
     // Auto-create conversation if missing
     // We'll use the first 50 chars of the first message as title
@@ -252,9 +249,10 @@ async function handleChatCompletion(
     try {
       streamResult = await dispatchStream(companyName, providerModelName, body.messages);
     } catch (primaryErr: unknown) {
-      if (isFailoverEligible(primaryErr) && provider.fallbackMapping) {
+      if (isFailoverEligible(primaryErr) && provider.fallbackMapping?.model.available && configured(provider.fallbackMapping.model.slug)) {
         const fallback = provider.fallbackMapping as any;
-        const [fallbackCompany, fallbackModelName] = fallback.model.slug.split("/");
+        const [fallbackCompany, ...parts] = fallback.model.slug.split("/");
+        const fallbackModelName = parts.join("/");
         console.warn(
           `[circuit-breaker] Primary ${companyName}/${providerModelName} failed ` +
           `(${primaryErr instanceof ProviderError ? primaryErr.statusCode : "network"}), ` +
@@ -269,7 +267,7 @@ async function handleChatCompletion(
         }
       } else if (!isFailoverEligible(primaryErr)) {
         const code = primaryErr instanceof ProviderError ? primaryErr.statusCode : 500;
-        return { ok: false, statusCode: code, message: (primaryErr as Error).message };
+        return { ok: false, statusCode: code, message: "Provider rejected the request" };
       } else {
         return { ok: false, statusCode: 503, message: "Provider unavailable and no fallback configured" };
       }
@@ -302,9 +300,10 @@ async function handleChatCompletion(
   try {
     response = await dispatchChat(companyName, providerModelName, body.messages);
   } catch (primaryErr: unknown) {
-    if (isFailoverEligible(primaryErr) && provider.fallbackMapping) {
+    if (isFailoverEligible(primaryErr) && provider.fallbackMapping?.model.available && configured(provider.fallbackMapping.model.slug)) {
       const fallback = provider.fallbackMapping as any;
-      const [fallbackCompany, fallbackModelName] = fallback.model.slug.split("/");
+      const [fallbackCompany, ...parts] = fallback.model.slug.split("/");
+        const fallbackModelName = parts.join("/");
       console.warn(
         `[circuit-breaker] Primary ${companyName}/${providerModelName} failed ` +
         `(${primaryErr instanceof ProviderError ? primaryErr.statusCode : "network"}), ` +
@@ -319,7 +318,7 @@ async function handleChatCompletion(
       }
     } else if (!isFailoverEligible(primaryErr)) {
       const code = primaryErr instanceof ProviderError ? primaryErr.statusCode : 500;
-      return { ok: false, statusCode: code, message: (primaryErr as Error).message };
+      return { ok: false, statusCode: code, message: "Provider rejected the request" };
     } else {
       return { ok: false, statusCode: 503, message: "Provider unavailable and no fallback configured" };
     }
@@ -342,7 +341,7 @@ async function handleChatCompletion(
         conversationId,
         role: "assistant",
         content: response.completions.choices[0].message.content,
-        model: model,
+        model: activeProvider.model.slug,
       }
     });
   }
@@ -396,32 +395,32 @@ function buildLegacyStreamResponse(result: HandlerStreamSuccess): Response {
           });
           controller.enqueue(encoder.encode(`data: ${chunk}\n\n`));
         }
-        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-        controller.close();
 
         const latencyMs = Math.round(performance.now() - startTime);
         const usage = getUsage();
 
         if (result.conversationId && accumulated) {
-          prisma.message.create({
+          await prisma.message.create({
             data: {
               conversationId: result.conversationId,
               role: "assistant",
               content: accumulated,
               model,
             }
-          }).catch(() => { });
+          });
         }
         const totalTokens = usage.inputTokens + usage.outputTokens;
         const cost = (usage.inputTokens * inputTokenCost) + (usage.outputTokens * outputTokenCost);
 
         // ── Async telemetry: enqueue for batch processing ──────────────────
-        pushTelemetryEvent({
+        await pushTelemetryEvent({
           userId, apiKey, model, provider: providerName,
           inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
           totalTokens, cost, latencyMs, success: true,
           deductWallet: true,
-        }).catch(() => { });
+        }).catch(() => console.error("[gateway] Telemetry enqueue failed"));
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
       } catch (err) {
         const errorChunk = JSON.stringify({ error: { message: "Stream interrupted" } });
         controller.enqueue(encoder.encode(`data: ${errorChunk}\n\n`));
@@ -446,6 +445,7 @@ function buildLegacyStreamResponse(result: HandlerStreamSuccess): Response {
     "Access-Control-Allow-Origin": process.env.FRONTEND_ORIGIN ?? "*",
     "Access-Control-Allow-Credentials": "true",
   };
+  if (result.conversationId) headers["X-Warp-Conversation-Id"] = result.conversationId;
   if (result.didFailover) headers["X-Warp-Failover"] = "true";
 
   return new Response(readable, { headers });
@@ -472,14 +472,14 @@ function buildOpenAIStreamResponse(result: HandlerStreamSuccess): Response {
         const usage = getUsage();
 
         if (result.conversationId && accumulated) {
-          prisma.message.create({
+          await prisma.message.create({
             data: {
               conversationId: result.conversationId,
               role: "assistant",
               content: accumulated,
               model,
             }
-          }).catch(() => { });
+          });
         }
         const totalTokens = usage.inputTokens + usage.outputTokens;
         const cost = (usage.inputTokens * inputTokenCost) + (usage.outputTokens * outputTokenCost);
@@ -490,17 +490,17 @@ function buildOpenAIStreamResponse(result: HandlerStreamSuccess): Response {
           completion_tokens: usage.outputTokens,
           total_tokens: totalTokens,
         }));
-        controller.enqueue(encoder.encode(`data: ${finalChunk}\n\n`));
-        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-        controller.close();
 
         // ── Async telemetry: enqueue for batch processing ──────────────────
-        pushTelemetryEvent({
+        await pushTelemetryEvent({
           userId, apiKey, model, provider: providerName,
           inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
           totalTokens, cost, latencyMs, success: true,
           deductWallet: true,
-        }).catch(() => { });
+        }).catch(() => console.error("[gateway] Telemetry enqueue failed"));
+        controller.enqueue(encoder.encode(`data: ${finalChunk}\n\n`));
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
       } catch (err) {
         const errorChunk = JSON.stringify(toOpenAIError(500, "Stream interrupted"));
         controller.enqueue(encoder.encode(`data: ${errorChunk}\n\n`));
@@ -525,38 +525,50 @@ function buildOpenAIStreamResponse(result: HandlerStreamSuccess): Response {
     "Access-Control-Allow-Origin": process.env.FRONTEND_ORIGIN ?? "*",
     "Access-Control-Allow-Credentials": "true",
   };
+  if (result.conversationId) headers["X-Warp-Conversation-Id"] = result.conversationId;
   if (result.didFailover) headers["X-Warp-Failover"] = "true";
 
   return new Response(readable, { headers });
 }
 
 // ── Elysia App ───────────────────────────────────────────────────────
-const app = new Elysia()
-  .onError(({ code, error, set, path, body }) => {
-    console.error(`❌ [${code}] Error at ${path}:`, error);
-    if (code === 'VALIDATION') {
-      console.error("Payload that failed validation:", JSON.stringify(body, null, 2));
-      return {
-        error: "Validation failed",
-        details: error.all
-      }
+export const app = new Elysia()
+  .onError(({ code, set }) => {
+    if (code === 'VALIDATION' || code === 'PARSE') {
+      set.status = 400;
+      return toOpenAIError(400, "Check model, messages and request format");
     }
+    if (code === 'NOT_FOUND') return;
+    console.error("[gateway] Request failed", code);
+    set.status = 500;
+    return toOpenAIError(500, "Gateway error");
   })
-
   .use(cors({
     origin: (request) => {
       const origin = request.headers.get('origin') || '';
       const prodOrigin = process.env.FRONTEND_ORIGIN;
       if (prodOrigin && origin === prodOrigin) return true;
       if (/^https?:\/\/localhost:\d+$/.test(origin)) return true;
-      if (/\.vercel\.app$/.test(origin)) return true;
       return false;
     },
     credentials: true,
+    exposeHeaders: ["X-Warp-Conversation-Id", "X-Warp-Failover"],
   }))
 
   .use(bearer())
   .use(openapi())
+  .get("/v1/models", async ({ bearer: key, status }) => {
+    if (!key || !(await prisma.apiKey.findFirst({
+      where: { apiKey: key, disabled: false, deleted: false }, select: { id: true },
+    }))) return status(401, toOpenAIError(401, "Valid bearer key required"));
+    const rows = await prisma.model.findMany({
+      where: { available: true, modelProviderMappings: { some: {} } },
+      select: { slug: true }, distinct: ["slug"], orderBy: { slug: "asc" },
+    });
+    return { object: "list", data: rows.filter(row => configured(row.slug)).map(({ slug }) => ({
+      object: "model", id: slug, owned_by: slug.split("/")[0],
+    })) };
+  })
   .get("/", () => ({
     status: "Warp API Gateway is running",
     version: "1.0.0",
@@ -571,6 +583,7 @@ const app = new Elysia()
       return status(result.statusCode as any, { message: result.message });
     }
 
+    if (result.conversationId) set.headers["X-Warp-Conversation-Id"] = result.conversationId;
     if (result.didFailover) set.headers["X-Warp-Failover"] = "true";
 
     if ("streaming" in result) {
@@ -590,6 +603,7 @@ const app = new Elysia()
       return status(result.statusCode as any, toOpenAIError(result.statusCode, result.message));
     }
 
+    if (result.conversationId) set.headers["X-Warp-Conversation-Id"] = result.conversationId;
     if (result.didFailover) set.headers["X-Warp-Failover"] = "true";
 
     if ("streaming" in result) {
@@ -599,10 +613,9 @@ const app = new Elysia()
     return toOpenAIChatCompletion(result.response, result.model);
   }, {
     body: OpenAIConversation
-  })
+  });
 
-  .listen(process.env.PORT ? parseInt(process.env.PORT) : 4000);
-
-console.log(
-  `⚡ Warp API Gateway is running at ${app.server?.hostname}:${app.server?.port}`
-);
+if (import.meta.main) {
+  app.listen(Number(process.env.PORT ?? 4000));
+  console.log("Warp listening on", app.server?.port);
+}

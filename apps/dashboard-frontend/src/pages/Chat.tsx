@@ -21,13 +21,7 @@ type Message = {
     content: string;
 };
 
-type Model = {
-    id: string;
-    name: string;
-    slug: string;
-    available: boolean;
-    company: { id: string; name: string; website: string };
-};
+type Model = { slug: string; available: boolean };
 
 // ── Streaming SSE Client ──────────────────────────────────────────────
 
@@ -36,7 +30,7 @@ async function streamChat(
     model: string,
     messages: Message[],
     onToken: (token: string) => void,
-    onDone: () => void,
+  onDone: (id: string | null) => void,
     onError: (err: string) => void,
     conversationId?: string | null,
 ) {
@@ -57,7 +51,7 @@ async function streamChat(
 
     if (!res.ok) {
         const body = await res.json().catch(() => ({ message: "Request failed" }));
-        onError(body.message ?? `HTTP ${res.status}`);
+    onError(body.error?.message ?? body.message ?? `HTTP ${res.status}`);
         return;
     }
 
@@ -83,7 +77,7 @@ async function streamChat(
             if (!trimmed || !trimmed.startsWith("data: ")) continue;
             const payload = trimmed.slice(6);
             if (payload === "[DONE]") {
-                onDone();
+        onDone(res.headers.get("X-Warp-Conversation-Id"));
                 return;
             }
             try {
@@ -95,11 +89,12 @@ async function streamChat(
                 const token = parsed.choices?.[0]?.delta?.content;
                 if (token) onToken(token);
             } catch {
-                // skip malformed chunks
+        onError("The gateway sent an unreadable reply.");
+        return;
             }
         }
     }
-    onDone();
+  onError("The stream ended before the reply was complete. Please try again.");
 }
 
 // ── Chat Page ─────────────────────────────────────────────────────────
@@ -117,50 +112,38 @@ export function Chat() {
     const [conversations, setConversations] = useState<any[]>([]);
     const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
     const [historyLoading, setHistoryLoading] = useState(false);
-    const [summary, setSummary] = useState<any>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
 
-    // Fetch models
-    useEffect(() => {
-        fetch(`${BACKEND_BASE}/models`, { credentials: "include" })
-            .then((r) => r.json())
-            .then((data) => {
-                const functionalSlugs = [
-                    "google/gemini-2.0-flash",
-                    "groq/llama-3.3-70b-versatile"
-                ];
-                // Filter only known working models
-                const allModels = (data.models ?? []).filter((m: any) =>
-                    functionalSlugs.includes(m.slug)
-                );
-
-                setModels(allModels);
-                // Auto-select first available model
-                if (allModels.length > 0 && !selectedModel) {
-                    setSelectedModel(allModels[0].slug);
-                }
-            })
-            .catch(() => setError("Failed to load models"))
-            .finally(() => setModelsLoading(false));
-    }, []);
-
-    // Fetch API key & metrics summary
-    useEffect(() => {
-        fetch(`${BACKEND_BASE}/api-keys`, { credentials: "include" })
-            .then((r) => r.json())
-            .then((data) => {
-                const keys = data.apiKeys ?? [];
-                const active = keys.find((k: any) => !k.disabled && !k.deleted);
-                if (active) setApiKey(active.apiKey);
-            })
-            .catch(() => { });
-
-        fetch(`${BACKEND_BASE}/metrics/summary`, { credentials: "include" })
-            .then((r) => r.json())
-            .then((data) => setSummary(data))
-            .catch(() => { });
-    }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function discover() {
+      const keys = await fetch(BACKEND_BASE + "/api-keys", { credentials: "include", signal });
+      if (!keys.ok) throw new Error("Sign in again to load API keys.");
+      const { apiKeys = [] } = await keys.json();
+      const active = apiKeys.find((k: {disabled: boolean; deleted: boolean; apiKey: string}) =>
+        !k.disabled && !k.deleted && k.apiKey);
+      if (!active) throw new Error("Create an active API key in API Keys to start chatting.");
+      const result = await fetch(API_BASE + "/v1/models", {
+        headers: { Authorization: "Bearer " + active.apiKey }, signal,
+      });
+      if (!result.ok) throw new Error("Could not load models. Check the gateway and API key.");
+      const payload: { data: {id: string}[] } = await result.json();
+      if (signal.aborted) return;
+      const choices = payload.data.map(({ id }) => ({ slug: id, available: true }));
+      if (!choices.length) throw new Error("No models configured. Check provider credentials and model mappings.");
+      setApiKey(active.apiKey);
+      setModels(choices);
+      setSelectedModel(choices[0]!.slug);
+    }
+    discover().catch((err) => {
+      if (!signal.aborted) setError(err instanceof Error ? err.message : "Could not load models.");
+    }).finally(() => {
+      if (!signal.aborted) setModelsLoading(false);
+    });
+    return () => controller.abort();
+  }, []);
 
     // Fetch history
     const fetchHistory = useCallback(() => {
@@ -210,11 +193,11 @@ export function Chat() {
 
     // Dismiss error after 5s
     useEffect(() => {
-        if (error) {
+        if (error && selectedModel) {
             const t = setTimeout(() => setError(null), 5000);
             return () => clearTimeout(t);
         }
-    }, [error]);
+    }, [error, selectedModel]);
 
     const handleSend = useCallback(async () => {
         const trimmed = input.trim();
@@ -232,29 +215,8 @@ export function Chat() {
         setIsSending(true);
         setStreamingContent("");
 
-        const systemMsg: Message = {
-            role: "system",
-            content: `You are the Warp AI Gateway Assistant. You help users navigate the Warp platform.
-The user is currently logged in. Here are their live platform metrics:
-- Average API Latency: ${summary?.avgLatencyMs ? `${Math.round(summary.avgLatencyMs)}ms` : "No requests recorded yet (typical latency is ~250ms)"}
-- Total Requests Processed: ${summary?.totalRequests ?? 0}
-- Total Tokens Consumed: ${summary?.totalTokens ?? 0}
-- Wallet Credits Consumed: $${summary?.totalCost ? Number(summary.totalCost).toFixed(6) : "0.000000"}
-
-Under the hood, Warp AI Gateway features:
-- Low latency streaming routes.
-- Deterministic cheapest-first provider routing.
-- Circuit breaker / failover support.
-- Custom rate limiting (RPM/TPM limits).
-
-Supported models are:
-1. Google Gemini 2.0 Flash (slug: google/gemini-2.0-flash)
-2. Groq Llama 3.3 70B (slug: groq/llama-3.3-70b-versatile)
-
-If the user asks about API speeds, latencies, or their stats, refer directly to these exact numbers and explain that the Warp Gateway tracks and records these metrics automatically in real-time. Keep responses clear, concise, and helpful.`
-        };
-
-        const apiMessages = [systemMsg, ...updatedMessages];
+    // Only send the conversation. Account metrics stay on the dashboard.
+    const apiMessages = updatedMessages;
 
         let accumulated = "";
         try {
@@ -267,7 +229,8 @@ If the user asks about API speeds, latencies, or their stats, refer directly to 
                     setStreamingContent((prev) => prev + token);
                     accumulated += token;
                 },
-                () => {
+        (id) => {
+          if (id) setCurrentConversationId(id);
                     if (accumulated) {
                         setMessages((prev) => [
                             ...prev,
@@ -281,12 +244,6 @@ If the user asks about API speeds, latencies, or their stats, refer directly to 
                 },
                 (errMsg) => {
                     setError(errMsg);
-                    if (accumulated) {
-                        setMessages((prev) => [
-                            ...prev,
-                            { role: "assistant", content: accumulated },
-                        ]);
-                    }
                     setStreamingContent("");
                     setIsSending(false);
                 },
@@ -297,7 +254,7 @@ If the user asks about API speeds, latencies, or their stats, refer directly to 
             setStreamingContent("");
             setIsSending(false);
         }
-    }, [input, isSending, selectedModel, apiKey, messages, summary, fetchHistory, currentConversationId]);
+    }, [input, isSending, selectedModel, apiKey, messages, fetchHistory, currentConversationId]);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === "Enter" && !e.shiftKey) {

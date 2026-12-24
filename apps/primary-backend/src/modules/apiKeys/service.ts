@@ -1,16 +1,9 @@
-import { prisma } from "db"
-
-const API_KEY_LENGTH = 20;
-const ALPHABET_SET = "zxcvbnmasdfghjklqwertyuiopZXCVBNMASDFGHJKLQWERTYUIOP1234567890";
+import { randomBytes } from "node:crypto";
+import { prisma } from "db";
 
 export abstract class ApiKeyService {
-
     static createRandomApiKey() {
-        let suffixKey = "";
-        for (let i = 0; i < API_KEY_LENGTH; i++) {
-            suffixKey += ALPHABET_SET[Math.floor(Math.random() * ALPHABET_SET.length)]
-        }
-        return `sk-or-v1-${suffixKey}`
+        return "sk-or-v1-" + randomBytes(24).toString("hex");
     }
 
     static async createApiKey(name: string, userId: number): Promise<{

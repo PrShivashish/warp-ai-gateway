@@ -7,6 +7,7 @@ export class Groq extends BaseLlm {
   static async chat(model: string, messages: Messages): Promise<LlmResponse> {
     const response = await fetch(this.API_URL, {
       method: "POST",
+            signal: AbortSignal.timeout(90000),
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${process.env.GROQ_API_KEY}`
@@ -40,6 +41,7 @@ export class Groq extends BaseLlm {
   static async chatStream(model: string, messages: Messages): Promise<LlmStreamResult> {
     const response = await fetch(this.API_URL, {
       method: "POST",
+            signal: AbortSignal.timeout(90000),
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${process.env.GROQ_API_KEY}`
@@ -62,43 +64,35 @@ export class Groq extends BaseLlm {
 
     async function* tokenGenerator(): AsyncGenerator<string, void, unknown> {
       const reader = response.body?.getReader();
-      if (!reader) return;
-
+      if (!reader) throw new Error("No stream body");
       const decoder = new TextDecoder();
       let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || !trimmed.startsWith("data: ")) continue;
-          
-          const payload = trimmed.slice(6);
-          if (payload === "[DONE]") break;
-
-          try {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          buffer += decoder.decode(value, { stream: !done });
+          const lines = buffer.split("\n");
+          buffer = done ? "" : lines.pop() ?? "";
+          for (const line of lines) {
+            if (!line.startsWith("data:")) continue;
+            const payload = line.slice(5).trim();
+            if (payload === "[DONE]") return;
+            if (!payload) continue;
             const parsed = JSON.parse(payload);
-            const token = parsed.choices[0]?.delta?.content;
-            if (token) yield token;
-
-            // Capture finish_reason from the final delta chunk
-            const reason = parsed.choices[0]?.finish_reason;
-            if (reason) finishReason = reason as FinishReason;
-
-            if (parsed.usage) {
-              inputTokens = parsed.usage.prompt_tokens;
-              outputTokens = parsed.usage.completion_tokens;
+            if (parsed.error) throw new Error("Upstream stream error");
+            const choice = parsed.choices?.[0];
+            if (choice?.delta?.content) yield choice.delta.content;
+            if (choice?.finish_reason) finishReason = choice.finish_reason;
+            const usage = parsed.usage ?? parsed.x_groq?.usage;
+            if (usage) {
+              inputTokens = usage.prompt_tokens ?? inputTokens;
+              outputTokens = usage.completion_tokens ?? outputTokens;
             }
-          } catch (e) {
-            // Silently ignore parse errors for partial chunks
           }
+          if (done) throw new Error("Incomplete upstream stream");
         }
+      } finally {
+        await reader.cancel().catch(() => {});
       }
     }
 
