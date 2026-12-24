@@ -1,3 +1,21 @@
+<!-- project-guide -->
+# Warp AI Gateway · Model routing
+
+[**Open live project**](https://warp-gateway.vercel.app/) · [Browse source](https://github.com/PrShivashish/warp-ai-gateway/tree/main) · [Commit history](https://github.com/PrShivashish/warp-ai-gateway/commits/main/)
+
+Open the model selector and start a short conversation. The API backend handles provider selection and streaming. Shared packages contain the supporting logic.
+
+<details>
+<summary><strong>Follow the implementation</strong></summary>
+
+[apps/api-backend](./apps/api-backend) → [packages](./packages) → [scripts](./scripts)
+
+</details>
+
+<!-- /project-guide -->
+
+---
+
 ---
 title: Warp Gateway
 emoji: 🚀
