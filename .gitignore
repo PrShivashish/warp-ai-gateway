@@ -51,3 +51,4 @@ chrome-profile/
 # Temp / Browser Automation
 scratch/
 chrome-profile/
+/apps/dashboard-frontend/dist-browser-test/

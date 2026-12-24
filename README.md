@@ -28,6 +28,26 @@ Install Bun dependencies from the repository root with `bun install --frozen-loc
 
 Verify each real provider, wallet settlement under concurrency, recovery after a worker restart and the signed-in UI before handling customer traffic.
 
+### Browser check
+
+From the repository root in PowerShell, run the following with Bun and Node installed. The test intercepts browser requests and uses fictional service addresses. Build again with your own public endpoints before deploying. Configure the backend services with the exact dashboard origin in `FRONTEND_ORIGIN`.
+
+```powershell
+$env:VITE_PRIMARY_API_URL = "https://primary.test"
+$env:VITE_GATEWAY_API_URL = "https://gateway.test"
+$env:WARP_BUILD = "dist-browser-test"
+Push-Location apps/dashboard-frontend
+bun run build.ts --outdir=dist-browser-test
+Pop-Location
+Push-Location scripts/browser
+npm ci
+npx playwright install chromium
+npm test
+Pop-Location
+```
+
+The browser checks model discovery, an empty catalogue and two messages in one conversation. The gateway integration runner checks the API and database separately.
+
 ## 🎨 Visual Tour (Application Interface)
 
 ### 1. Landing Page

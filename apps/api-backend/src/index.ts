@@ -547,9 +547,9 @@ export const app = new Elysia()
     origin: (request) => {
       const origin = request.headers.get('origin') || '';
       const prodOrigin = process.env.FRONTEND_ORIGIN;
-      if (prodOrigin && origin === prodOrigin) return true;
-      if (/^https?:\/\/localhost:\d+$/.test(origin)) return true;
-      return false;
+      if (prodOrigin) return origin === prodOrigin;
+      return process.env.NODE_ENV !== "production" &&
+        ["http://localhost:3001", "http://localhost:3002"].includes(origin);
     },
     credentials: true,
     exposeHeaders: ["X-Warp-Conversation-Id", "X-Warp-Failover"],

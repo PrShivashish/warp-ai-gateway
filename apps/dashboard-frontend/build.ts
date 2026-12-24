@@ -131,10 +131,17 @@ const result = await Bun.build({
   sourcemap: "linked",
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
+    // Expose only the three public endpoints to the browser.
+    "__WARP_ENDPOINTS__": JSON.stringify({
+      VITE_PRIMARY_API_URL: process.env.VITE_PRIMARY_API_URL,
+      VITE_GATEWAY_API_URL: process.env.VITE_GATEWAY_API_URL,
+      VITE_DOCS_URL: process.env.VITE_DOCS_URL,
+    }),
   },
   ...cliConfig,
 });
 
+if (!result.success) throw new AggregateError(result.logs, "Dashboard build failed");
 const end = performance.now();
 
 const outputTable = result.outputs.map(output => ({

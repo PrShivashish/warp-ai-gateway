@@ -12,8 +12,11 @@
  * so we use optional chaining (?.) to avoid a TypeError when it is undefined.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const _env: Record<string, string | undefined> = (import.meta as any)?.env ?? {};
+declare const __WARP_ENDPOINTS__: Record<string, string | undefined>;
+const _env: Record<string, string | undefined> =
+  typeof __WARP_ENDPOINTS__ === "undefined"
+    ? (import.meta as ImportMeta & { env?: Record<string, string> }).env ?? {}
+    : __WARP_ENDPOINTS__;
 
 export const PRIMARY_API_URL =
   _env["VITE_PRIMARY_API_URL"] || "http://localhost:3000";

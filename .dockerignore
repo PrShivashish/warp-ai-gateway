@@ -8,3 +8,10 @@ build
 packages/*/node_modules
 apps/*/node_modules
 apps/*/.next
+
+**/node_modules
+**/dist
+**/test-results
+**/.env
+**/.env.*
+scripts/browser
