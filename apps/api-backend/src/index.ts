@@ -165,7 +165,7 @@ async function handleChatCompletion(
     return {
       ok: false,
       statusCode: 402,
-      message: "Insufficient funds. Your Warp seed grant has been exhausted.",
+      message: "No available balance. Contact the operator for access.",
     };
   }
 

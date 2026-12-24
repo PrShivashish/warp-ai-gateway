@@ -103,14 +103,10 @@ export function Credits() {
                                     </span>
                                 </div>
                                 <p className="text-sm font-semibold text-white/80 leading-relaxed">
-                                    Your account has been credited with a{" "}
-                                    <span className="font-black text-amber-300">$0.10 Seed Grant</span>{" "}
-                                    to test the Warp API Gateway.
-                                </p>
-                                <p className="mt-1.5 text-[10px] font-mono text-white/30 leading-relaxed">
-                                    Point any OpenAI-compatible SDK at{" "}
-                                    <span className="text-white/50">api.warp.local/v1</span>{" "}
-                                    with your API key — zero code changes required.
+                  Inference requires a funded wallet. New public accounts start with no spendable credit.
+                </p>
+                <p className="mt-1.5 text-xs text-white/70">
+                  Contact the operator for access. This demo does not accept payments.
                                 </p>
                             </div>
                         </div>

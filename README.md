@@ -22,11 +22,13 @@ Warp is an enterprise-grade, high-performance, multi-provider LLM gateway and da
 
 The dashboard reads `GET /v1/models` with an active Warp key. A model needs an enabled catalogue entry, a provider mapping and the matching server credential. This checks configuration only. Provider availability is established by an actual request. Use the `X-Warp-Conversation-Id` response header as `conversation_id` for subsequent turns, and include the relevant message history in each request. Set `FRONTEND_ORIGIN` to the exact dashboard origin.
 
-Install Bun dependencies from the repository root with `bun install --frozen-lockfile --ignore-scripts`, then run `python scripts/check_gateway.py` with Docker running. The runner starts disposable loopback PostgreSQL and Redis containers. It invokes the Elysia application with a simulated Groq response, including HTTP 429, split streaming frames and interrupted replies. It checks authentication, conversation isolation, two turns in one conversation, token throttling and queued usage. No paid inference is required.
+Install Bun dependencies from the repository root with `bun install --frozen-lockfile --ignore-scripts`, then run `python scripts/check_gateway.py` with Docker running. The runner starts disposable loopback PostgreSQL and Redis containers. It invokes the Elysia application with a simulated Groq response, including HTTP 429, split streaming frames and interrupted replies. It checks authentication, conversation isolation, two turns in one conversation, token throttling and transactional wallet settlement. No paid inference is required.
 
 **Before a wider release**
 
-Verify each real provider, wallet settlement under concurrency, recovery after a worker restart and the signed-in UI before handling customer traffic.
+New signups have zero spendable balance. Only pre-funded accounts can send requests. API keys are displayed once. Store them securely and enter them in Chat only for the session. Rotate legacy keys before broader use.
+
+Use `python scripts/check_gateway.py --live` only with operator-provided GROQ_API_KEY and GOOGLE_API_KEY. This sends four small, potentially billable requests through the local HTTP services using disposable data. Run the default offline check separately. Use REDIS_URL for shared limits when operating multiple replicas. No third-party service quota or guaranteed uptime is implied.
 
 ### Browser check
 

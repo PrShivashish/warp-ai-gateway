@@ -1,4 +1,3 @@
-
 import { prisma } from "db";
 import { jwt } from "@elysiajs/jwt"
 
@@ -8,11 +7,8 @@ export abstract class AuthService {
             data: {
                 email,
                 password: await Bun.password.hash(password),
-                // ── Seed Grant ───────────────────────────────────────────────
-                // Every new account receives a $0.10 complimentary grant so
-                // users can immediately test the Drop-In API without any billing
-                // setup. The gateway enforces a hard 402 block once this is zero.
-                walletBalance: 0.10,
+                // Only the disposable integration environment has synthetic funds.
+                walletBalance: process.env.NODE_ENV === "test" ? 0.10 : 0,
             }
         })
         return user.id.toString();
