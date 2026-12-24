@@ -3,7 +3,12 @@ import type { Prisma } from "./generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 
-const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+import { PrismaNeon } from "@prisma/adapter-neon";
+
+const connectionString = process.env.DATABASE_URL;
+const neon = connectionString && new URL(connectionString).hostname.endsWith(".neon.tech");
+// Neon uses secure WebSockets on 443. Local PostgreSQL still uses the native driver.
+const adapter = neon ? new PrismaNeon({ connectionString }) : new PrismaPg({ connectionString });
 
 export const prisma = new PrismaClient({ adapter });
 
