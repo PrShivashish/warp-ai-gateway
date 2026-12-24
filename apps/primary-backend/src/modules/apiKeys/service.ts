@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "db";
 
 export abstract class ApiKeyService {
@@ -15,7 +15,7 @@ export abstract class ApiKeyService {
         const apiKeyDb = await prisma.apiKey.create({
             data: {
                 name, 
-                apiKey,
+                apiKey: "sha256:" + createHash("sha256").update(apiKey).digest("hex"),
                 userId
             }
         })
@@ -36,7 +36,7 @@ export abstract class ApiKeyService {
 
         return apiKeys.map(apiKey => ({
             id: apiKey.id.toString(),
-            apiKey: apiKey.apiKey,
+            apiKey: "Key #" + apiKey.id,
             name: apiKey.name,
             credisConsumed: apiKey.creditsConsumed,
             lastUsed: apiKey.lastUsed,

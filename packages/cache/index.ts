@@ -214,6 +214,24 @@ return 1
 `;
 
 export class RateLimiter {
+  private local = new Map<string, { until: number; used: number }>();
+
+  // Bounded per-process guard for a single replica without Redis.
+  private allowLocal(key: string, limit: number, seconds: number, increment: number) {
+    if (process.env.REDIS_URL) return false;
+    const now = Date.now();
+    if (this.local.size >= 4096) {
+      for (const [k, v] of this.local) if (v.until <= now) this.local.delete(k);
+      if (this.local.size >= 4096 && !this.local.has(key)) return false;
+    }
+    let entry = this.local.get(key);
+    if (!entry || entry.until <= now) entry = { until: now + seconds * 1000, used: 0 };
+    if (entry.used + increment > limit) return false;
+    entry.used += increment;
+    this.local.set(key, entry);
+    return true;
+  }
+
     /**
      * Atomically check and increment a rate limit counter using a fixed window.
      * Returns true if the request is ALLOWED, false if it is REJECTED.
@@ -226,8 +244,7 @@ export class RateLimiter {
     async checkLimit(key: string, limit: number, windowSeconds: number, incrementBy = 1): Promise<boolean> {
         const redis = redisQueue.client;
         if (!redisQueue.isReady || !redis) {
-            // Fail open if Redis is unavailable to prevent gateway outages
-            return true;
+            return this.allowLocal(key, limit, windowSeconds, incrementBy);
         }
 
         try {
@@ -235,8 +252,7 @@ export class RateLimiter {
             return result === 1;
         } catch (err) {
             console.error("[RateLimiter] EVAL failed:", (err as Error).message);
-            // Fail open
-            return true;
+            return this.allowLocal(key, limit, windowSeconds, incrementBy);
         }
     }
 }

@@ -106,7 +106,7 @@ export function Chat() {
     const [streamingContent, setStreamingContent] = useState("");
     const [selectedModel, setSelectedModel] = useState("");
     const [models, setModels] = useState<Model[]>([]);
-    const [modelsLoading, setModelsLoading] = useState(true);
+    const [modelsLoading, setModelsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [apiKey, setApiKey] = useState("");
     const [conversations, setConversations] = useState<any[]>([]);
@@ -116,34 +116,30 @@ export function Chat() {
     const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
+    if (!apiKey) return;
+    setModelsLoading(true);
     const controller = new AbortController();
     const { signal } = controller;
     async function discover() {
-      const keys = await fetch(BACKEND_BASE + "/api-keys", { credentials: "include", signal });
-      if (!keys.ok) throw new Error("Sign in again to load API keys.");
-      const { apiKeys = [] } = await keys.json();
-      const active = apiKeys.find((k: {disabled: boolean; deleted: boolean; apiKey: string}) =>
-        !k.disabled && !k.deleted && k.apiKey);
-      if (!active) throw new Error("Create an active API key in API Keys to start chatting.");
       const result = await fetch(API_BASE + "/v1/models", {
-        headers: { Authorization: "Bearer " + active.apiKey }, signal,
+        headers: { Authorization: "Bearer " + apiKey }, signal,
       });
       if (!result.ok) throw new Error("Could not load models. Check the gateway and API key.");
       const payload: { data: {id: string}[] } = await result.json();
       if (signal.aborted) return;
       const choices = payload.data.map(({ id }) => ({ slug: id, available: true }));
       if (!choices.length) throw new Error("No models configured. Check provider credentials and model mappings.");
-      setApiKey(active.apiKey);
+
       setModels(choices);
       setSelectedModel(choices[0]!.slug);
     }
     discover().catch((err) => {
-      if (!signal.aborted) setError(err instanceof Error ? err.message : "Could not load models.");
+      if (!signal.aborted) { setApiKey(""); setError(err instanceof Error ? err.message : "Could not load models."); }
     }).finally(() => {
       if (!signal.aborted) setModelsLoading(false);
     });
     return () => controller.abort();
-  }, []);
+  }, [apiKey]);
 
     // Fetch history
     const fetchHistory = useCallback(() => {
@@ -267,15 +263,26 @@ export function Chat() {
         <DashboardLayout>
             <div className="flex flex-col h-[calc(100vh-4rem)]">
                 {/* Header */}
-                <div className="flex items-center justify-between pb-4 border-b border-border/50">
+                <div className="flex flex-wrap gap-3 items-center justify-between pb-4 border-b border-border/50">
                     <div>
                         <h1 className="text-2xl font-bold tracking-tight">Chat</h1>
                         <p className="text-muted-foreground text-sm mt-0.5">
-                            Streaming conversation with AI models.
+                            Create a key in API Keys. Chat keeps it in memory until you leave this page.
                         </p>
                     </div>
                     <div className="flex items-center gap-3 ">
-                        {modelsLoading ? (
+                        {!apiKey || (!modelsLoading && !selectedModel) ? (
+              <form className="flex flex-wrap items-center gap-2" onSubmit={ev => {
+                ev.preventDefault();
+                const key = String(new FormData(ev.currentTarget).get("warp-key") ?? "").trim();
+                if (key) { setError(null); setApiKey(key); }
+              }}>
+                <input aria-label="Warp API key" name="warp-key" type="password" autoComplete="off"
+                  className="max-w-full rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  placeholder="Paste your Warp API key" required />
+                <button className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground" type="submit">Connect</button>
+              </form>
+            ) : modelsLoading ? (
                             <div className="flex items-center gap-2 text-muted-foreground text-sm">
                                 <Loader2 className="size-3.5 animate-spin" />
                                 Loading models...

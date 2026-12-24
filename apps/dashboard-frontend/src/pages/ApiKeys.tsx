@@ -18,8 +18,6 @@ import {
     ToggleLeft,
     ToggleRight,
     Key,
-    Eye,
-    EyeOff,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
@@ -50,7 +48,6 @@ export function ApiKeys() {
     const nameRef = useRef<HTMLInputElement>(null);
     const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
     const [copiedId, setCopiedId] = useState<string | null>(null);
-    const [revealedKeys, setRevealedKeys] = useState<Set<string>>(new Set());
 
     const apiKeysQuery = useQuery({
         queryKey: ["api-keys"],
@@ -111,14 +108,6 @@ export function ApiKeys() {
         setTimeout(() => setCopiedId(null), 2000);
     };
 
-    const toggleReveal = (id: string) => {
-        setRevealedKeys((prev) => {
-            const next = new Set(prev);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
-            return next;
-        });
-    };
 
     const apiKeys = apiKeysQuery.data?.apiKeys ?? [];
 
@@ -271,34 +260,8 @@ export function ApiKeys() {
                                             <td className="px-6 py-4">
                                                 <div className="flex items-center gap-2">
                                                     <code className="text-[10px] text-white/40 lowercase">
-                                                        {revealedKeys.has(key.id)
-                                                            ? key.apiKey
-                                                            : `${key.apiKey.slice(0, 8)}${"•".repeat(12)}`}
-                                                    </code>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon-sm"
-                                                        className="opacity-0 group-hover:opacity-100 transition-all hover:bg-white/10"
-                                                        onClick={() => toggleReveal(key.id)}
-                                                    >
-                                                        {revealedKeys.has(key.id) ? (
-                                                            <EyeOff className="size-3" />
-                                                        ) : (
-                                                            <Eye className="size-3" />
-                                                        )}
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon-sm"
-                                                        className="opacity-0 group-hover:opacity-100 transition-all hover:bg-white/10"
-                                                        onClick={() => copyToClipboard(key.apiKey, key.id)}
-                                                    >
-                                                        {copiedId === key.id ? (
-                                                            <CheckCircle2 className="size-3 text-emerald-400" />
-                                                        ) : (
-                                                            <Copy className="size-3" />
-                                                        )}
-                                                    </Button>
+                            {key.apiKey}
+                          </code>
                                                 </div>
                                             </td>
                                             <td className="px-6 py-4">

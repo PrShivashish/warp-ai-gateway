@@ -1,3 +1,4 @@
+import { signingKey } from "../../session";
 import jwt from "@elysiajs/jwt";
 import Elysia from "elysia";
 import { PaymentsModel } from "./models";
@@ -7,17 +8,17 @@ export const app = new Elysia({ prefix: "payments" })
     .use(
         jwt({
             name: 'jwt',
-            secret: process.env.JWT_SECRET || "fallback_secret_for_warp_gateway"
+            secret: signingKey
         })
     )
     .resolve(async ({ cookie: { auth }, status, jwt }) => {
-        if (!auth) {
+        if (!auth?.value) {
             return status(401)
         }
 
         const decoded = await jwt.verify(auth.value as string);
 
-        if (!decoded || !decoded.userId) {
+        if (!decoded || !decoded.userId || typeof decoded.exp !== "number" || decoded.exp <= Date.now() / 1000) {
             return status(401)
         }
 
@@ -27,6 +28,9 @@ export const app = new Elysia({ prefix: "payments" })
     })
     .post("/onramp", async ({ userId, status }) => {
         try {
+            if (process.env.NODE_ENV === "production" || process.env.ALLOW_DEMO_CREDITS !== "true") {
+                return status(403, {message: "Demo top-ups are disabled"});
+            }
             const walletBalance = await PaymentsService.onramp(Number(userId));
             return {
                 message: "Onramp successful" as const,

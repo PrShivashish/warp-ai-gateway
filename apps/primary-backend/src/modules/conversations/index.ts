@@ -1,3 +1,4 @@
+import { signingKey } from "../../session";
 import { Elysia, t } from "elysia";
 import { ConversationService } from "./service";
 import jwt from "@elysiajs/jwt";
@@ -6,17 +7,17 @@ export const conversationApp = new Elysia({ prefix: "/conversations" })
     .use(
         jwt({
             name: 'jwt',
-            secret: process.env.JWT_SECRET || "fallback_secret_for_warp_gateway"
+            secret: signingKey
         })
     )
     .resolve(async ({ cookie: { auth }, status, jwt }) => {
-        if (!auth) {
+        if (!auth?.value) {
             return status(401);
         }
 
         const decoded = await jwt.verify(auth.value as string);
 
-        if (!decoded || !decoded.userId) {
+        if (!decoded || !decoded.userId || typeof decoded.exp !== "number" || decoded.exp <= Date.now() / 1000) {
             return status(401);
         }
 

@@ -1,3 +1,4 @@
+import { signingKey } from "../../session";
 import { Elysia } from "elysia";
 import { AuthModel } from "./models";
 import { AuthService } from "./service";
@@ -7,7 +8,7 @@ export const app = new Elysia({ prefix: "/auth" })
   .use(
     jwt({
       name: 'jwt',
-      secret: process.env.JWT_SECRET || "fallback_secret_for_warp_gateway",
+      secret: signingKey,
     })
   )
   .post("/sign-up", async ({ body, status }) => {
@@ -15,7 +16,6 @@ export const app = new Elysia({ prefix: "/auth" })
       const userId = await AuthService.signup(body.email, body.password);
       return { id: userId };
     } catch (error) {
-      console.log(error)
       return status(400, {
         message: "Error while signing up"
       })
@@ -31,12 +31,15 @@ export const app = new Elysia({ prefix: "/auth" })
 
     const { correctCredentials, userId } = await AuthService.signin(body.email, body.password);
     if (correctCredentials && userId) {
-      const token = await jwt.sign({ userId })
+      const token = await jwt.sign({ userId, exp: Math.floor(Date.now() / 1000) + 86400 })
 
       auth.set({
         value: token,
         httpOnly: true,
-        maxAge: 7 * 86400,
+        path: "/",
+        secure: process.env.NODE_ENV === "production" || process.env.FRONTEND_ORIGIN?.startsWith("https:") === true,
+        sameSite: process.env.FRONTEND_ORIGIN?.startsWith("https:") ? "none" : "lax",
+        maxAge: 86400,
       })
       return {
         message: "Signed in successfully"
@@ -54,13 +57,13 @@ export const app = new Elysia({ prefix: "/auth" })
     }
   })
   .resolve(async ({ cookie: { auth }, status, jwt }) => {
-    if (!auth) {
+    if (!auth?.value) {
       return status(401)
     }
 
     const decoded = await jwt.verify(auth.value as string);
 
-    if (!decoded || !decoded.userId) {
+    if (!decoded || !decoded.userId || typeof decoded.exp !== "number" || decoded.exp <= Date.now() / 1000) {
       return status(401)
     }
 

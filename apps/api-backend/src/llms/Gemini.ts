@@ -40,7 +40,7 @@ export class Gemini extends BaseLlm {
     try {
       response = await ai.models.generateContent({
         model,
-        ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
+        config: { maxOutputTokens: 1024, ...(systemText ? { systemInstruction: systemText } : {}) },
         contents: conversationContents,
       });
     } catch (err: any) {
@@ -50,7 +50,7 @@ export class Gemini extends BaseLlm {
     const finishReason = mapGeminiFinishReason(response.candidates?.[0]?.finishReason);
 
     return {
-      outputTokensConsumed: response.usageMetadata?.candidatesTokenCount ?? 0,
+      outputTokensConsumed: (response.usageMetadata?.candidatesTokenCount ?? 0) + (response.usageMetadata?.thoughtsTokenCount ?? 0),
       inputTokensConsumed: response.usageMetadata?.promptTokenCount ?? 0,
       completions: {
         choices: [{
@@ -79,7 +79,7 @@ export class Gemini extends BaseLlm {
     try {
       response = await ai.models.generateContentStream({
         model,
-        ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
+        config: { maxOutputTokens: 1024, ...(systemText ? { systemInstruction: systemText } : {}) },
         contents: conversationContents,
       });
     } catch (err: any) {
@@ -94,7 +94,7 @@ export class Gemini extends BaseLlm {
       for await (const chunk of response) {
         if (chunk.usageMetadata) {
           inputTokens = chunk.usageMetadata.promptTokenCount ?? inputTokens;
-          outputTokens = chunk.usageMetadata.candidatesTokenCount ?? outputTokens;
+          if (chunk.usageMetadata.candidatesTokenCount != null) outputTokens = chunk.usageMetadata.candidatesTokenCount + (chunk.usageMetadata.thoughtsTokenCount ?? 0);
         }
         // Capture finish reason from each chunk (last non-null value wins)
         const chunkReason = chunk.candidates?.[0]?.finishReason;

@@ -1,7 +1,7 @@
 import { PrismaClient } from "./generated/prisma/client";
 import type { Prisma } from "./generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { redisQueue } from "cache";
+
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 
@@ -51,7 +51,7 @@ export const TELEMETRY_QUEUE_KEY = "warp:telemetry:queue";
 export interface TelemetryEvent {
   /** ID of the user who made the request. */
   userId: number;
-  /** Raw API key string (masked in DB, used for creditsConsumed update). */
+  /** Opaque key record ID. Never log raw bearer credentials. */
   apiKey: string;
   /** Full model slug e.g. "groq/llama-3.3-70b-versatile". */
   model: string;
@@ -67,64 +67,34 @@ export interface TelemetryEvent {
   /** Whether the LLM call succeeded (false for auth/wallet/model errors). */
   success: boolean;
   /**
-   * When true the telemetry worker will deduct `cost` from the user's
+   * When true the transaction deducts cost from the user
    * wallet and record a DEBIT WalletTransaction.  Set to false for error-path
    * events where no charge should be applied.
    */
   deductWallet: boolean;
 }
 
-/**
- * Enqueue a telemetry event for async batch processing by the primary-backend
- * telemetry worker.
- *
- * Fast path  : RPUSH to Redis — completes in <1 ms, non-blocking.
- * Fallback   : If Redis is unavailable the function falls back to direct Prisma
- *              writes so events are never silently lost.
- */
+// Commit the usage record and balance movement together. Redis availability
+// must not determine whether a successful request is accounted for.
 export async function pushTelemetryEvent(event: TelemetryEvent): Promise<void> {
-  // ── Fast path: enqueue to Redis ─────────────────────────────────────────
-  try {
-    const queued = await redisQueue.push(TELEMETRY_QUEUE_KEY, event);
-    if (queued) return; // ✓ In queue — worker handles the rest
-  } catch (err) {
-    console.warn("[telemetry] Redis push threw unexpectedly, falling back to direct write:", err);
-  }
-
-  // ── Fallback: synchronous direct Prisma writes (Redis unavailable) ───────
-  // Guaranteed zero data loss at the cost of the old synchronous behaviour.
-  await insertUsageMetric({
-    userId: event.userId,
-    apiKey: event.apiKey,
-    model: event.model,
-    provider: event.provider,
-    inputTokens: event.inputTokens,
-    outputTokens: event.outputTokens,
-    totalTokens: event.totalTokens,
-    cost: event.cost,
-    latencyMs: event.latencyMs,
-    success: event.success,
-  });
-
-  if (event.deductWallet && event.cost > 0) {
-    try {
-      await prisma.user.updateMany({
-        where: { id: event.userId, walletBalance: { gte: event.cost } },
-        data: { walletBalance: { decrement: event.cost } },
+  const { deductWallet, ...metric } = event;
+  if (!Number.isFinite(metric.cost) || metric.cost < 0) throw new Error("Invalid model rate");
+  await prisma.$transaction(async tx => {
+    if (deductWallet && metric.cost > 0) {
+      const debit = await tx.user.updateMany({
+        where: { id: metric.userId, walletBalance: { gte: metric.cost } },
+        data: { walletBalance: { decrement: metric.cost } },
       });
-      await prisma.apiKey.update({
-        where: { apiKey: event.apiKey },
-        data: { creditsConsumed: { increment: Math.round(event.cost) } },
-      });
-      await insertWalletTransaction({
-        userId: event.userId,
-        amount: event.cost,
-        type: "DEBIT",
-        description: `LLM usage: ${event.model}`,
-      });
-    } catch (err) {
-      console.error("[telemetry] Fallback wallet deduction failed:", err);
+      if (debit.count !== 1) throw new Error("Insufficient wallet funds");
+      await tx.walletTransaction.create({ data: {
+        userId: metric.userId, amount: metric.cost, type: "DEBIT",
+        description: "LLM usage: " + metric.model,
+      }});
     }
-  }
+    await tx.apiKey.update({
+      where: { id: Number(metric.apiKey.slice(4)), userId: metric.userId },
+      data: { lastUsed: new Date(), creditsConsumed: { increment: Math.round(metric.cost) } },
+    });
+    await tx.usageMetric.create({ data: metric });
+  });
 }
-

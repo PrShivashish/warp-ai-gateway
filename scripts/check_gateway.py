@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import secrets
+import sys
 import shutil
 
 BUN = shutil.which("bun") or "bun"
@@ -34,11 +35,21 @@ def integration():
         redis = start("redis:7-alpine", 6379, ["redis-cli", "ping"])
         env = dict(os.environ, DATABASE_URL=f"postgresql://postgres:{password}@127.0.0.1:{pg}/warp_test",
                    REDIS_URL=f"redis://127.0.0.1:{redis}", GROQ_API_KEY="fixture-only")
+        live = "--live" in sys.argv
+        env.update(JWT_SECRET=secrets.token_hex(48), FRONTEND_ORIGIN="https://dashboard.test",
+                   NODE_ENV="test", ALLOW_DEMO_CREDITS="false")
+        for name in ("NODE_TLS_REJECT_UNAUTHORIZED", "GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+            env.pop(name, None)
+        if live:
+            env["GROQ_API_KEY"] = os.environ["GROQ_API_KEY"]
+            env["GEMINI_API_KEY"] = os.environ["GOOGLE_API_KEY"]
         for action in [["generate"], ["db", "push"]]:
             subprocess.run([BUN, "x", "--no-install", "prisma", *action], cwd=ROOT/"packages/db",
                            env=env, check=True, timeout=90)
-        subprocess.run([BUN, "run", "scripts/integration.ts"], cwd=ROOT/"apps/api-backend",
-                       env=env, check=True, timeout=60)
+        tests = ["live.ts"] if live else ["integration.ts", "account.ts"]
+        for script in tests:
+            subprocess.run([BUN, "run", "scripts/" + script], cwd=ROOT/"apps/api-backend",
+                           env=env, check=True, timeout=260)
     finally:
         for cid in containers:
             subprocess.run(["docker", "rm", "-f", cid], stdout=subprocess.DEVNULL)

@@ -7,7 +7,13 @@ import { Gemini } from "./llms/Gemini";
 import { OpenAi } from "./llms/OpenAi";
 import { Claude } from "./llms/Claude";
 // Only advertise real adapters for which an operator supplied credentials.
+function keyLookup(raw: string) {
+  const digest = "sha256:" + new Bun.CryptoHasher("sha256").update(raw).digest("hex");
+  // Older keys remain valid during rotation. A stored digest is never a bearer credential.
+  return raw.startsWith("sha256:") ? [digest] : [digest, raw];
+}
 function configured(slug: string): boolean {
+  if (["groq/llama-3.3-70b-versatile","groq/llama-3.1-8b-instant","google/gemini-2.0-flash"].includes(slug)) return false;
   const [provider, ...model] = slug.split("/");
   if (!model.join("/").trim()) return false;
   switch (provider) {
@@ -99,6 +105,9 @@ async function handleChatCompletion(
 ): Promise<HandlerResult> {
   const startTime = performance.now();
   const model = body.model;
+  if (!body.messages.some(m => m.role === "user" && m.content.trim())) {
+    return {ok:false,statusCode:400,message:"A user message is required"};
+  }
   const isStreaming = body.stream === true;
   if (!apiKey?.trim()) return { ok: false, statusCode: 401, message: "Bearer key required" };
   const providerModelName = model.slice(model.indexOf("/") + 1);
@@ -124,11 +133,12 @@ async function handleChatCompletion(
 
   const apiKeyDb = await prisma.apiKey.findFirst({
     where: {
-      apiKey,
+      apiKey: { in: keyLookup(apiKey) },
       disabled: false,
       deleted: false
     },
     select: {
+      id: true,
       user: true
     }
   });
@@ -142,7 +152,7 @@ async function handleChatCompletion(
     const latencyMs = Math.round(performance.now() - startTime);
     insertUsageMetric({
       userId: apiKeyDb.user.id,
-      apiKey: apiKey ?? "unknown",
+      apiKey: "key:" + apiKeyDb.id,
       model,
       provider: "unknown",
       inputTokens: 0,
@@ -167,7 +177,7 @@ async function handleChatCompletion(
     const latencyMs = Math.round(performance.now() - startTime);
     insertUsageMetric({
       userId: apiKeyDb.user.id,
-      apiKey: apiKey ?? "unknown",
+      apiKey: "key:" + apiKeyDb.id,
       model,
       provider: "unknown",
       inputTokens: 0,
@@ -283,7 +293,7 @@ async function handleChatCompletion(
       streamResult,
       model: activeProvider.model.slug,
       userId: apiKeyDb.user.id,
-      apiKey: apiKey ?? "unknown",
+      apiKey: "key:" + apiKeyDb.id,
       providerName: activeProvider.provider.name,
       inputTokenCost: activeProvider.inputTokenCost,
       outputTokenCost: activeProvider.outputTokenCost,
@@ -346,12 +356,9 @@ async function handleChatCompletion(
     });
   }
 
-  // ── Async telemetry: push to Redis queue (wallet deduction + metric) ──────
-  // Fire-and-forget: RPUSH completes in <1 ms; worker flushes every 10 s.
-  // Falls back to direct Prisma writes if Redis is unavailable (zero data loss).
-  pushTelemetryEvent({
+  await pushTelemetryEvent({
     userId: apiKeyDb.user.id,
-    apiKey: apiKey ?? "unknown",
+    apiKey: "key:" + apiKeyDb.id,
     model: activeProvider.model.slug,
     provider: activeProvider.provider.name,
     inputTokens,
@@ -361,14 +368,14 @@ async function handleChatCompletion(
     latencyMs,
     success: true,
     deductWallet: true,
-  }).catch((err) => console.error("[api-backend] pushTelemetryEvent failed:", err));
+  });
 
   return {
     ok: true,
     response,
     model: activeProvider.model.slug,
     userId: apiKeyDb.user.id,
-    apiKey: apiKey ?? "unknown",
+    apiKey: "key:" + apiKeyDb.id,
     providerName: activeProvider.provider.name,
     inputTokenCost: activeProvider.inputTokenCost,
     outputTokenCost: activeProvider.outputTokenCost,
@@ -412,13 +419,12 @@ function buildLegacyStreamResponse(result: HandlerStreamSuccess): Response {
         const totalTokens = usage.inputTokens + usage.outputTokens;
         const cost = (usage.inputTokens * inputTokenCost) + (usage.outputTokens * outputTokenCost);
 
-        // ── Async telemetry: enqueue for batch processing ──────────────────
         await pushTelemetryEvent({
           userId, apiKey, model, provider: providerName,
           inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
           totalTokens, cost, latencyMs, success: true,
           deductWallet: true,
-        }).catch(() => console.error("[gateway] Telemetry enqueue failed"));
+        });
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
       } catch (err) {
@@ -491,13 +497,12 @@ function buildOpenAIStreamResponse(result: HandlerStreamSuccess): Response {
           total_tokens: totalTokens,
         }));
 
-        // ── Async telemetry: enqueue for batch processing ──────────────────
         await pushTelemetryEvent({
           userId, apiKey, model, provider: providerName,
           inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
           totalTokens, cost, latencyMs, success: true,
           deductWallet: true,
-        }).catch(() => console.error("[gateway] Telemetry enqueue failed"));
+        });
         controller.enqueue(encoder.encode(`data: ${finalChunk}\n\n`));
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
@@ -559,7 +564,7 @@ export const app = new Elysia()
   .use(openapi())
   .get("/v1/models", async ({ bearer: key, status }) => {
     if (!key || !(await prisma.apiKey.findFirst({
-      where: { apiKey: key, disabled: false, deleted: false }, select: { id: true },
+      where: { apiKey: { in: keyLookup(key) }, disabled: false, deleted: false }, select: { id: true },
     }))) return status(401, toOpenAIError(401, "Valid bearer key required"));
     const rows = await prisma.model.findMany({
       where: { available: true, modelProviderMappings: { some: {} } },

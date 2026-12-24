@@ -14,6 +14,7 @@ export class Groq extends BaseLlm {
       },
       body: JSON.stringify({
         model,
+        max_completion_tokens: 1024,
         messages: messages.map(m => ({ role: m.role, content: m.content })),
         stream: false
       })
@@ -48,6 +49,7 @@ export class Groq extends BaseLlm {
       },
       body: JSON.stringify({
         model,
+        max_completion_tokens: 1024,
         messages: messages.map(m => ({ role: m.role, content: m.content })),
         stream: true
       })

@@ -1,3 +1,4 @@
+import { allowedOrigin } from "./session";
 import { Elysia } from "elysia";
 import { cors } from "@elysiajs/cors";
 import { app as authApp } from "./modules/auth";
@@ -10,18 +11,18 @@ import { conversationApp } from "./modules/conversations";
 
 export const app = new Elysia()
   .use(cors({
-    // In production: set FRONTEND_ORIGIN=https://your-app.vercel.app
-    // In development: localhost:3001 / localhost:3002 are automatically allowed
-    origin: (request) => {
-      const origin = request.headers.get('origin') || '';
-      const prodOrigin = process.env.FRONTEND_ORIGIN;
-      if (prodOrigin) return origin === prodOrigin;
-      return process.env.NODE_ENV !== "production" &&
-        ["http://localhost:3001", "http://localhost:3002"].includes(origin);
-    },
+    origin: (request) => allowedOrigin(request.headers.get("origin") ?? ""),
     credentials: true
   }))
 
+  .onRequest(({ request, status, set }) => {
+    set.headers["Cache-Control"] = "no-store";
+    const origin = request.headers.get("origin");
+    if (origin && !allowedOrigin(origin) && !["GET","HEAD","OPTIONS"].includes(request.method)) {
+      return status(403, {message:"Origin not permitted"});
+    }
+  })
+  .get("/health", () => ({ status: "ok" }))
   .get("/", () => ({
     status: "Warp Primary Backend is running",
     version: "1.0.0",

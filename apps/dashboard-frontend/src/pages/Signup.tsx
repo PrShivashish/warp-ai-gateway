@@ -154,8 +154,8 @@ export function Signup() {
                                         <Lock className="absolute left-4 top-1/2 -translate-y-1/2 size-4 text-slate-500 transition-colors group-focus-within/input:text-[#ff003c]" />
                                         <Input
                                             ref={passwordRef}
-                                            type="password"
-                                            placeholder="•••••"
+                                            type="password" minLength={10} maxLength={128}
+                                            placeholder="At least 10 characters"
                                             className="pl-11 h-12 bg-[#0c0c0c]/80 border border-white/[0.05] text-white placeholder:text-white/20 rounded-xl focus-visible:ring-2 focus-visible:ring-[#ff003c]/40 font-semibold shadow-inner"
                                             required
                                         />

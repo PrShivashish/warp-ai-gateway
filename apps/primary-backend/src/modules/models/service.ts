@@ -45,7 +45,9 @@ export abstract class ModelsService {
             // A model is available if:
             // 1. It has a provider mapping with 0 cost (free model)
             // 2. OR it has a provider mapping where the provider has a configured API key
-            const isAvailable = model.modelProviderMappings.some(mapping => {
+            const isAvailable = model.available &&
+                !["groq/llama-3.3-70b-versatile","groq/llama-3.1-8b-instant","google/gemini-2.0-flash"].includes(model.slug) &&
+                model.modelProviderMappings.some(mapping => {
                 const isFree = mapping.inputTokenCost === 0 && mapping.outputTokenCost === 0;
                 const hasKey = isProviderAvailable(mapping.provider.name) ||
                     (mapping.provider.name === "Warp Native" && isProviderAvailable(model.company.name));

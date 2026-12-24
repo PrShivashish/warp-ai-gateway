@@ -79,8 +79,18 @@ try {
   assert.match(stream,/"total_tokens":5/);
   assert.match(await (await request(chat("broken",{stream:true}))).text(),/Stream interrupted/);
   assert.equal((await request(chat("ok",{messages:[{role:"user",content:"a".repeat(160000)}]}))).status,429);
-  const events=await redisQueue.client!.lrange(TELEMETRY_QUEUE_KEY,0,-1);
-  assert.equal(events.map(raw=>JSON.parse(raw)).filter(e=>e.success && e.totalTokens===5).length,2);
+  const events=await prisma.usageMetric.findMany({where:{userId:user.id,success:true}});
+  assert.equal(events.filter(e=>e.totalTokens===5).length,2);
+  assert(events.every(e=>e.apiKey.startsWith("key:") && !e.apiKey.includes(key)));
+  assert.equal(await prisma.walletTransaction.count({where:{userId:user.id}}),2);
+  const {pushTelemetryEvent}=await import("db");
+  await prisma.user.update({where:{id:user.id},data:{walletBalance:1}});
+  const {id:ignored,createdAt:timestamp,...sample}=events[0]!;
+  const charge={...sample,cost:0.8,deductWallet:true};
+  const attempts=await Promise.allSettled([pushTelemetryEvent(charge),pushTelemetryEvent(charge)]);
+  assert.equal(attempts.filter(e=>e.status==="fulfilled").length,1);
+  assert.equal(await prisma.walletTransaction.count({where:{userId:user.id}}),3);
+  assert.equal(await prisma.usageMetric.count({where:{userId:user.id,success:true}}),3);
   console.log("PASS: model discovery, ownership, auth, routing, fallback, streaming, usage and throttling");
 } finally {
   globalThis.fetch=nativeFetch;

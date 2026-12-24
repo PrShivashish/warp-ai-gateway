@@ -1,3 +1,4 @@
+import { signingKey } from "../../session";
 import jwt from "@elysiajs/jwt";
 import Elysia, { t } from "elysia";
 import { ApiKeyModel } from "./models";
@@ -7,17 +8,17 @@ export const app = new Elysia({ prefix: "/api-keys" })
     .use(
         jwt({
             name: 'jwt',
-            secret: process.env.JWT_SECRET || "fallback_secret_for_warp_gateway"
+            secret: signingKey
         })
     )
     .resolve(async ({ cookie: { auth }, status, jwt}) => {
-        if (!auth) {
+        if (!auth?.value) {
             return status(401)
         } 
  
         const decoded = await jwt.verify(auth.value as string);
 
-        if (!decoded || !decoded.userId) {
+        if (!decoded || !decoded.userId || typeof decoded.exp !== "number" || decoded.exp <= Date.now() / 1000) {
             return status(401)
         }
 
@@ -47,9 +48,9 @@ export const app = new Elysia({ prefix: "/api-keys" })
             200: ApiKeyModel.getApiKeysResponseSchema
         }
     })
-    .put("/", ({ body, userId, status }) => {
+    .put("/", async ({ body, userId, status }) => {
         try {
-            ApiKeyService.updateApiKeyDisabled(Number(body.id), Number(userId), body.disabled);
+            await ApiKeyService.updateApiKeyDisabled(Number(body.id), Number(userId), body.disabled);
             return {
                 message: "Updated api key successfully"
             }

@@ -35,6 +35,7 @@ RUN bun install --frozen-lockfile
 RUN cd packages/db && bunx prisma generate
 
 # --- Expose the single HF-required port -----------------------------------
+ENV NODE_ENV=production FRONTEND_ORIGIN=https://warp-gateway.vercel.app
 EXPOSE 7860
 
 # --- Entrypoint: supervisord manages everything ---------------------------

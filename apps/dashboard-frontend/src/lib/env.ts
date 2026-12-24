@@ -18,11 +18,13 @@ const _env: Record<string, string | undefined> =
     ? (import.meta as ImportMeta & { env?: Record<string, string> }).env ?? {}
     : __WARP_ENDPOINTS__;
 
+const hosted = typeof window !== "undefined" && window.location.hostname === "warp-gateway.vercel.app";
+const deployed = "https://prshivashish-warp-gateway.hf.space";
 export const PRIMARY_API_URL =
-  _env["VITE_PRIMARY_API_URL"] || "http://localhost:3000";
+  _env["VITE_PRIMARY_API_URL"] || (hosted ? deployed : "http://localhost:3000");
 
 export const GATEWAY_API_URL =
-  _env["VITE_GATEWAY_API_URL"] || "http://localhost:4000";
+  _env["VITE_GATEWAY_API_URL"] || (hosted ? deployed : "http://localhost:4000");
 
 export const DOCS_URL =
   _env["VITE_DOCS_URL"] || "http://localhost:3002";

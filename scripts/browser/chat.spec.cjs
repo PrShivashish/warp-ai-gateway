@@ -42,6 +42,8 @@ async function setup(page, models) {
     });
   });
   await page.goto(site + "/chat");
+  await page.getByLabel("Warp API key").fill("fixture");
+  await page.getByRole("button", {name:"Connect",exact:true}).click();
   return sent;
 }
 
